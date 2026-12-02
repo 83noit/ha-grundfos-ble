@@ -6,6 +6,15 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-02
+
+ALPHA HWR pumps on older pump software show their readings again; they answer the motor state
+in a version 0.3.0 could not read, and showed no values. Thanks to
+[@rvdbijl](https://github.com/rvdbijl), who tracked this down on their own ALPHA 15-58 pumps,
+fixed it in their fork, and recorded the data that the fix and its tests are built on
+([#8](https://github.com/83noit/ha-grundfos-ble/issues/8)). The integration also copes better
+with the next pump software update.
+
 ### Added
 
 - The pump's software versions are read again on the first reading after Home Assistant
@@ -17,6 +26,11 @@ Notable changes, newest first. The format follows
   that re-pairing won't help, and closes by itself once the data can be read. A poll that fails
   for this reason no longer raises the "has not answered for an hour" issue, which sent you to
   re-pair. The diagnostics keep the pump's reply under `unreadable_objects`.
+
+### Changed
+
+- Needs grundfos-ble 0.6.0, which reads the motor state of an ALPHA HWR on older pump software
+  (version 2 as well as 3).
 
 ### Fixed
 
@@ -255,7 +269,8 @@ Beta, for testing on real hardware before 0.2.0. Needs grundfos-ble 0.2.0.
 - First public release: reads a Grundfos ALPHA2 GO over Bluetooth LE through an ESPHome
   Bluetooth proxy. Read-only.
 
-[Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/83noit/ha-grundfos-ble/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/83noit/ha-grundfos-ble/releases/tag/v0.3.0
 [0.3.0b2]: https://github.com/83noit/ha-grundfos-ble/releases/tag/v0.3.0b2
 [0.3.0b1]: https://github.com/83noit/ha-grundfos-ble/releases/tag/v0.3.0b1

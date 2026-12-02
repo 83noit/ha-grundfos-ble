@@ -144,7 +144,7 @@ async def test_unreadable_data_raises_one_issue_that_closes_on_a_good_poll(
         "name": PUMP_NAME,
         "object": "motor state",
         "received": "9",
-        "expected": "3",
+        "expected": "3 or 2",  # grundfos-ble 0.6.0 also reads motor-state v2
         "software": "92975974V01.05.00.00888",
     }
     assert caplog.text.count("raising a repair issue") == 1  # not once per poll
