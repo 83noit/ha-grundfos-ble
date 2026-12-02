@@ -155,7 +155,7 @@ async def test_a_supported_pump_keeps_the_probe_frames(
     hass: HomeAssistant, proxy: FakeProxyScanner, mock_pairing: dict[str, Any]
 ) -> None:
     proxy.inject()
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     (flow,) = [f for f in hass.config_entries.flow.async_progress() if f["handler"] == DOMAIN]
     result = await hass.config_entries.flow.async_configure(flow["flow_id"])
     result = await _run_pairing(hass, result["flow_id"])
