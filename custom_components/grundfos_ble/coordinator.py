@@ -25,6 +25,7 @@ from homeassistant.components.bluetooth.active_update_coordinator import (
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import CALLBACK_TYPE, CoreState, HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
 from homeassistant.helpers.event import async_track_time_interval
@@ -58,6 +59,7 @@ from grundfos_ble import (
 # Not exported from the package root; the exact version pin in manifest.json keeps them stable.
 from grundfos_ble.pump import decode_measurements
 from grundfos_ble.registry import alpha2go
+from grundfos_ble.registry.alpha2go import StringId
 
 from .const import (
     ADVERT_STALE_SECONDS,
@@ -94,6 +96,9 @@ from .const import (
     POLL_TIMEOUT,
     REAUTH_BACKOFF,
     RETRY_PAUSE,
+    SOFTWARE_CHECK_INTERVAL,
+    SOFTWARE_CHECK_RETRY,
+    SOFTWARE_CHECK_TIMEOUT,
 )
 from .redact import redact_address, scrub, scrub_scanners
 
@@ -184,8 +189,13 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         self._issues: set[str] = set()
         self.version_errors: list[tuple[str, ObjectVersionError]] = []
         """(object, error) for each object the last poll got in a version it can't read."""
-        self._version_issue: tuple[str, int] | None = None
-        """(object, version) the open unknown-data-version issue names, if one is open."""
+        self._version_issue: tuple[str, int, str] | None = None
+        """(object, version, software) the open unknown-data-version issue names, if open."""
+        self._software_checked_at: float | None = None
+        """time.monotonic() of the last read of the software versions; None before the first."""
+        self._software_checked_for: frozenset[tuple[str, int]] = frozenset()
+        """The unreadable (object, version) pairs known at the last successful read."""
+        self._software_check_failed = False
         self.device_info = DeviceInfo(
             identifiers={(DOMAIN, address)},
             connections={(CONNECTION_BLUETOOTH, address)},
@@ -523,7 +533,74 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
                     self._skip_until.pop(key, None)
                     self.logger.info("%s: %s answers again", self.entry.title, key)
         data.read = frozenset(read)
+        await self._check_software(pump)
         return data
+
+    async def _check_software(self, pump: GrundfosPump) -> None:
+        """Re-read the pump's software versions when due, and record a change.
+
+        Due on the first poll after start-up, a day after the last read, and when the pump
+        sends data in a version this integration can't read, the usual sign of a software
+        update. A failed read prompted by such data is tried again after an hour; otherwise
+        a failed read waits for the next due time. The read is capped so that the poll still
+        ends within POLL_TIMEOUT.
+        """
+        unreadable = frozenset((key, err.received) for key, err in self.version_errors)
+        now = time.monotonic()
+        last = self._software_checked_at
+        new_data_problem = not unreadable <= self._software_checked_for and (
+            not self._software_check_failed or last is None or now - last >= SOFTWARE_CHECK_RETRY
+        )
+        due = last is None or now - last >= SOFTWARE_CHECK_INTERVAL or new_data_problem
+        if not due or not pump.transport.is_connected:
+            return
+        self._software_checked_at = now
+        try:
+            async with asyncio.timeout(SOFTWARE_CHECK_TIMEOUT):
+                software = await pump.read_string(StringId.SOFTWARE_VERSION)
+                ble_software = await pump.read_string(StringId.BLE_SOFTWARE_VERSION)
+        except (GrundfosError, TimeoutError) as err:
+            self._software_check_failed = True
+            self.logger.debug(
+                "%s: could not read the software versions: %s",
+                self.entry.title,
+                scrub(str(err) or type(err).__name__),
+            )
+            return
+        self._software_check_failed = False
+        self._software_checked_for = unreadable
+        self._record_software(software, ble_software)
+
+    def _record_software(self, software: str | None, ble_software: str | None) -> None:
+        """Store software versions that differ from the entry's, in the entry and the device."""
+        changes = {
+            key: value
+            for key, value in (
+                (CONF_SOFTWARE_VERSION, software),
+                (CONF_BLE_SOFTWARE_VERSION, ble_software),
+            )
+            if value and value != self.entry.data.get(key)
+        }
+        if not changes:
+            return
+        for key, value in changes.items():
+            self.logger.warning(
+                "%s: the pump's %s changed from %s to %s",
+                self.entry.title,
+                key.replace("_", " "),
+                self.entry.data.get(key) or "unknown",
+                value,
+            )
+        self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, **changes})
+        self.device_info["sw_version"] = self.entry.data.get(CONF_SOFTWARE_VERSION)
+        self.device_info["hw_version"] = self.entry.data.get(CONF_BLE_SOFTWARE_VERSION)
+        registry = dr.async_get(self.hass)
+        for device in dr.async_entries_for_config_entry(registry, self.entry.entry_id):
+            registry.async_update_device(
+                device.id,
+                sw_version=self.device_info["sw_version"],
+                hw_version=self.device_info["hw_version"],
+            )
 
     async def _read_measurements(self, pump: GrundfosPump) -> Measurements:
         """Read the process values and the motor state, keeping one when the other fails.
@@ -543,6 +620,7 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
                 self._note_object_problem(spec.key, err)
                 problems.append(err)
         if not parts:
+            await self._check_software(pump)  # the poll ends here; a new software explains it
             raise problems[0]
         return decode_measurements(
             parts.get(alpha2go.PROCESS_VALUES.key, b""), parts.get(alpha2go.MOTOR_STATE.key, b"")
@@ -668,10 +746,10 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
             return
         capability, err = self.version_errors[0]
-        if self._version_issue == (capability, err.received):
+        software = str(self.entry.data.get(CONF_SOFTWARE_VERSION) or "unknown")
+        if self._version_issue == (capability, err.received, software):
             return
-        self._version_issue = (capability, err.received)
-        software = self.entry.data.get(CONF_SOFTWARE_VERSION) or "unknown"
+        self._version_issue = (capability, err.received, software)
         self.logger.warning(
             "%s: the pump answered its %s in data version %s, which this version can't read "
             "(it reads %s; pump software %s); raising a repair issue",

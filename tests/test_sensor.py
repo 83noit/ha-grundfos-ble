@@ -68,6 +68,7 @@ def _mock_pump(**overrides: Any) -> MagicMock:
     pump.read_temperatures = AsyncMock(return_value=Temperatures(21.5, 39.0, 18.0))
     pump.read_energy_kwh = AsyncMock(return_value=12.5)
     pump.read_user_setpoint = AsyncMock(side_effect=NotSupported("no such object"))
+    pump.read_string = AsyncMock(return_value=None)
     for name, value in overrides.items():
         setattr(pump, name, value)
     return pump

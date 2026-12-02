@@ -7,32 +7,40 @@ its layout; the integration keeps everything else it can read.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 import time
 from typing import Any
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.grundfos_ble.const import (
+    CONF_BLE_SOFTWARE_VERSION,
+    CONF_SOFTWARE_VERSION,
     DOMAIN,
     ISSUE_UNKNOWN_DATA_VERSION,
     ISSUE_UNREACHABLE,
     OUTAGE_ISSUE_AFTER,
+    SOFTWARE_CHECK_INTERVAL,
+    SOFTWARE_CHECK_RETRY,
 )
 from custom_components.grundfos_ble.diagnostics import async_get_config_entry_diagnostics
-from grundfos_ble.genibus.apdu import Apdu
+from grundfos_ble.genibus import classic
+from grundfos_ble.genibus.apdu import Apdu, DataClass
 from grundfos_ble.genibus.objects import ObjectRef, get_request
 from grundfos_ble.genibus.telegram import Telegram
 from grundfos_ble.testing import Exchange
 
-from .conftest import PUMP_NAME, FakeProxyScanner, ReplayTransport
+from .conftest import PUMP_ADDRESS, PUMP_NAME, FakeProxyScanner, ReplayTransport
 from .test_init import COORDINATOR_TRANSPORT, _loaded, _reauth_flows
 from .test_review_fixes import FULL, _issue
 
+COORDINATOR_MODULE = "custom_components.grundfos_ble.coordinator"
 PROCESS_VALUES = Telegram.request(get_request(ObjectRef(93, 290))).encode()
 MOTOR_STATE = Telegram.request(get_request(ObjectRef(87, 69))).encode()
 STATISTICS = Telegram.request(get_request(ObjectRef(93, 1))).encode()
@@ -237,3 +245,138 @@ async def test_a_poll_failing_on_unreadable_data_never_says_unreachable(
     assert issue is not None
     assert issue.translation_placeholders["object"] == "process values"
     assert _reauth_flows(hass) == []
+
+
+# --- noticing a pump software update ---
+
+NEW_SOFTWARE = "92975974V02.00.00.00001"
+NEW_BLE_SOFTWARE = "93127901V06.00.03.00001"  # unchanged
+
+
+def _string(string_id: int, value: str) -> Exchange:
+    request = Telegram.request(classic.get_request(DataClass.ASCII_STRINGS, (string_id,)))
+    reply = Telegram(0x24, 0xF8, 0xE7, (Apdu(7, 0, value.encode() + b"\0"),))
+    return Exchange(request.encode(), reply.encode())
+
+
+def _updated_pump(
+    versions: dict[bytes, int] | None = None, sent: list[list[bytes]] | None = None
+) -> Callable[..., ReplayTransport]:
+    """A full recorded pump that reports new pump software."""
+    base = _pump(versions or {})
+
+    def factory(*args: Any, **kwargs: Any) -> ReplayTransport:
+        transport = base(*args, **kwargs)
+        transport.exchanges += [_string(50, NEW_SOFTWARE), _string(58, NEW_BLE_SOFTWARE)]
+        if sent is not None:
+            sent.append(transport.sent)
+        return transport
+
+    return factory
+
+
+def _asked_software(frames: list[bytes]) -> bool:
+    return _string(50, "").request in frames
+
+
+async def test_a_software_update_is_recorded_on_the_entry_and_the_device(
+    hass: HomeAssistant,
+    config_entry_full: MockConfigEntry,
+    proxy: FakeProxyScanner,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    sent: list[list[bytes]] = []
+    with patch(COORDINATOR_TRANSPORT, side_effect=_updated_pump(sent=sent)):
+        coordinator = await _loaded(hass, config_entry_full, proxy)
+        await coordinator._async_poll()
+    assert [_asked_software(frames) for frames in sent] == [True, False]  # first poll only
+    assert coordinator.consecutive_failures == 0
+    assert config_entry_full.data[CONF_SOFTWARE_VERSION] == NEW_SOFTWARE
+    assert config_entry_full.data[CONF_BLE_SOFTWARE_VERSION] == NEW_BLE_SOFTWARE
+    registry = dr.async_get(hass)
+    (device,) = dr.async_entries_for_config_entry(registry, config_entry_full.entry_id)
+    assert (DOMAIN, PUMP_ADDRESS) in device.identifiers
+    assert device.sw_version == NEW_SOFTWARE
+    assert "software version changed from 92975974V01.05.00.00888 to" in caplog.text
+    assert "ble software version changed" not in caplog.text
+
+    coordinator._software_checked_at -= SOFTWARE_CHECK_INTERVAL
+    with patch(COORDINATOR_TRANSPORT, side_effect=_updated_pump(sent=sent)):
+        await coordinator._async_poll()
+    assert _asked_software(sent[-1])  # a day later, again
+    assert caplog.text.count("software version changed") == 1  # nothing new to record
+
+
+async def test_unreadable_data_prompts_a_software_check_named_in_the_issue(
+    hass: HomeAssistant, config_entry_full: MockConfigEntry, proxy: FakeProxyScanner
+) -> None:
+    sent: list[list[bytes]] = []
+    old = _pump({})
+
+    def before_the_update(*args: Any, **kwargs: Any) -> ReplayTransport:
+        transport = old(*args, **kwargs)
+        transport.exchanges += [
+            _string(50, "92975974V01.05.00.00888"),
+            _string(58, NEW_BLE_SOFTWARE),
+        ]
+        return transport
+
+    with patch(COORDINATOR_TRANSPORT, side_effect=before_the_update):
+        coordinator = await _loaded(hass, config_entry_full, proxy)  # first check: unchanged
+    with patch(COORDINATOR_TRANSPORT, side_effect=_updated_pump({MOTOR_STATE: 9}, sent)):
+        await coordinator._async_poll()
+        await coordinator._async_poll()
+    assert [_asked_software(frames) for frames in sent] == [True, False]  # once per new error
+    issue = _issue(hass, config_entry_full, ISSUE_UNKNOWN_DATA_VERSION)
+    assert issue is not None
+    assert issue.translation_placeholders["software"] == NEW_SOFTWARE
+
+
+async def test_a_failed_check_is_retried_and_updates_the_open_issue(
+    hass: HomeAssistant, config_entry_full: MockConfigEntry, proxy: FakeProxyScanner
+) -> None:
+    sent: list[list[bytes]] = []
+    with patch(COORDINATOR_TRANSPORT, side_effect=_pump({MOTOR_STATE: 9})):
+        coordinator = await _loaded(hass, config_entry_full, proxy)  # check: no answer
+    issue = _issue(hass, config_entry_full, ISSUE_UNKNOWN_DATA_VERSION)
+    assert issue is not None
+    assert issue.translation_placeholders["software"] == "92975974V01.05.00.00888"
+    with patch(COORDINATOR_TRANSPORT, side_effect=_updated_pump({MOTOR_STATE: 9}, sent)):
+        await coordinator._async_poll()  # within the hour: not asked again
+        coordinator._software_checked_at -= SOFTWARE_CHECK_RETRY
+        await coordinator._async_poll()
+    assert [_asked_software(frames) for frames in sent] == [False, True]
+    issue = _issue(hass, config_entry_full, ISSUE_UNKNOWN_DATA_VERSION)
+    assert issue is not None
+    assert issue.translation_placeholders["software"] == NEW_SOFTWARE
+
+
+async def test_a_pump_that_does_not_answer_the_software_check_still_polls(
+    hass: HomeAssistant, config_entry_full: MockConfigEntry, proxy: FakeProxyScanner
+) -> None:
+    with patch(COORDINATOR_TRANSPORT, side_effect=_pump({})):
+        coordinator = await _loaded(hass, config_entry_full, proxy)
+    assert coordinator.consecutive_failures == 0
+    assert coordinator.data.energy_kwh is not None
+    assert coordinator._software_checked_at is not None  # not retried every poll
+
+
+async def test_a_slow_software_check_is_cut_short_and_keeps_the_poll(
+    hass: HomeAssistant, config_entry_full: MockConfigEntry, proxy: FakeProxyScanner
+) -> None:
+    class Slow(ReplayTransport):
+        async def request(self, telegram: Telegram, **kwargs: Any) -> Telegram:
+            if telegram.encode() == _string(50, "").request:
+                await asyncio.sleep(5)
+            return await super().request(telegram, **kwargs)
+
+    with (
+        patch(f"{COORDINATOR_MODULE}.SOFTWARE_CHECK_TIMEOUT", 0.01),
+        patch(COORDINATOR_TRANSPORT, side_effect=lambda *_a, **_k: Slow(list(FULL))),
+    ):
+        coordinator = await _loaded(hass, config_entry_full, proxy)
+        coordinator._software_checked_at = None  # due again
+        await coordinator._async_poll()
+    assert coordinator._software_check_failed
+    assert coordinator.consecutive_failures == 0
+    assert coordinator.data.energy_kwh is not None

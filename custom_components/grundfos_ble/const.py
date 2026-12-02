@@ -63,6 +63,14 @@ FORGETFUL_PROXY_WINDOW: Final = 1800.0
 proxy forgot the bond (ESP-IDF 5.5.6 does so after one session)."""
 OUTAGE_ISSUE_AFTER: Final = 3600.0
 """Seconds of failed polls, while the pump is heard and connectable, before a repair issue."""
+SOFTWARE_CHECK_INTERVAL: Final = 86400.0
+"""Seconds between reads of the pump's software versions, to notice a software update. They are
+also read on the first poll after start-up and when the pump sends data this version can't
+read."""
+SOFTWARE_CHECK_RETRY: Final = 3600.0
+"""Seconds before a failed software read prompted by unreadable data is tried again."""
+SOFTWARE_CHECK_TIMEOUT: Final = 10.0
+"""Most seconds the software read may add to a poll, which must end within POLL_TIMEOUT."""
 MAX_SILENT_BACKOFF: Final = 32
 """Most polls an optional object that went silent is skipped for (1, 2, 4 ... 32)."""
 

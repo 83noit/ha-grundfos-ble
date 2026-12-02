@@ -8,6 +8,10 @@ Notable changes, newest first. The format follows
 
 ### Added
 
+- The pump's software versions are read again on the first reading after Home Assistant
+  starts, once a day, and when the pump sends data this version can't read. A change is logged
+  and shown on the device page, and the repair issue names the new software. Before, they were
+  read only when the pump was paired.
 - A repair issue says when the pump sends data in a version this integration can't read,
   which usually follows a pump software update. It names the data and the pump software, says
   that re-pairing won't help, and closes by itself once the data can be read. A poll that fails
