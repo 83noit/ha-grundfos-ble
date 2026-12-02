@@ -6,6 +6,14 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A repair issue says when the pump sends data in a version this integration can't read,
+  which usually follows a pump software update. It names the data and the pump software, says
+  that re-pairing won't help, and closes by itself once the data can be read. A poll that fails
+  for this reason no longer raises the "has not answered for an hour" issue, which sent you to
+  re-pair. The diagnostics keep the pump's reply under `unreadable_objects`.
+
 ### Fixed
 
 - When the pump answers the process values (flow, head) or the motor state (power, speed,

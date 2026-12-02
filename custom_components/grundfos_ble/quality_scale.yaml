@@ -137,8 +137,9 @@ rules:
     status: done
     comment: >-
       Lost pairing goes through the reauthentication flow. Non-fixable issues cover a proxy
-      that forgets its pairing after one session, a proxy that cannot pair, and an hour of
-      failed polls while the pump is heard; each closes after the next good poll.
+      that forgets its pairing after one session, a proxy that cannot pair, an hour of
+      failed polls while the pump is heard, and data in a version this integration can't read
+      (usually after a pump software update); each closes after the next good poll.
   stale-devices:
     status: exempt
     comment: One static device per config entry, tied to its lifecycle.

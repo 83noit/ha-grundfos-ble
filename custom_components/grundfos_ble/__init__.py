@@ -20,6 +20,7 @@ from .const import (
     DOMAIN,
     ISSUE_COLLECT_ONLY,
     ISSUE_NOW_SUPPORTED,
+    ISSUE_UNKNOWN_DATA_VERSION,
     NEW_PUMP_URL,
 )
 from .coordinator import GrundfosConfigEntry, GrundfosCoordinator
@@ -59,12 +60,15 @@ async def async_unload_entry(hass: HomeAssistant, entry: GrundfosConfigEntry) ->
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.async_stop_polling()
+        # Raised again by the next poll that still can't read the data.
+        ir.async_delete_issue(hass, DOMAIN, f"{ISSUE_UNKNOWN_DATA_VERSION}_{entry.entry_id}")
     return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: GrundfosConfigEntry) -> None:
     """Offer the pump for discovery again once its entry is gone."""
     ir.async_delete_issue(hass, DOMAIN, _collect_issue_id(entry))
+    ir.async_delete_issue(hass, DOMAIN, f"{ISSUE_UNKNOWN_DATA_VERSION}_{entry.entry_id}")
     bluetooth.async_rediscover_address(hass, entry.data[CONF_ADDRESS])
 
 

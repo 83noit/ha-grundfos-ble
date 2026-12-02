@@ -83,7 +83,9 @@ from .const import (
     FORGETFUL_PROXY_WINDOW,
     ISSUE_PROXY_CANNOT_PAIR,
     ISSUE_PROXY_FORGETS_BOND,
+    ISSUE_UNKNOWN_DATA_VERSION,
     ISSUE_UNREACHABLE,
+    ISSUES_URL,
     MAX_PAIRING_FAILURES,
     MAX_SILENT_BACKOFF,
     OPT_SCAN_INTERVAL,
@@ -180,6 +182,10 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         self.forgetful_proxy = False
         self._failing_since: float | None = None
         self._issues: set[str] = set()
+        self.version_errors: list[tuple[str, ObjectVersionError]] = []
+        """(object, error) for each object the last poll got in a version it can't read."""
+        self._version_issue: tuple[str, int] | None = None
+        """(object, version) the open unknown-data-version issue names, if one is open."""
         self.device_info = DeviceInfo(
             identifiers={(DOMAIN, address)},
             connections={(CONNECTION_BLUETOOTH, address)},
@@ -370,6 +376,7 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         self, service_info: BluetoothServiceInfoBleak, *, retry: bool
     ) -> PumpData | None:
         """Run one connection; None means "try once more on a fresh link"."""
+        self.version_errors = []
         device = (
             bluetooth.async_ble_device_from_address(self.hass, self.address, connectable=True)
             or service_info.device
@@ -429,6 +436,7 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
             ", ".join(sorted(data.read)) or "measurements only",
         )
         self._record_success()
+        self._update_version_issue()
         return data
 
     async def _read(self, pump: GrundfosPump) -> PumpData:
@@ -564,6 +572,8 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
             return None
 
     def _note_object_problem(self, capability: str, err: Exception) -> None:
+        if isinstance(err, ObjectVersionError):
+            self.version_errors.append((capability, err))
         if capability not in self._object_problems:
             self._object_problems.add(capability)
             raw = getattr(err, "raw", None)
@@ -643,6 +653,51 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
             translation_placeholders={"name": self.entry.title, **placeholders},
         )
 
+    def _update_version_issue(self) -> None:
+        """Open, update or close the issue for data in a version this integration can't read.
+
+        Called after each poll that read the pump, and after one that failed on such data
+        alone. It names the first unreadable object; it closes once a poll reads everything.
+        """
+        issue_id = f"{ISSUE_UNKNOWN_DATA_VERSION}_{self.entry.entry_id}"
+        if not self.version_errors:
+            if self._version_issue is not None:
+                self._version_issue = None
+                self.logger.info("%s: the pump's data can be read again", self.entry.title)
+            # Also one left open by an earlier coordinator of this entry (a reload).
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+            return
+        capability, err = self.version_errors[0]
+        if self._version_issue == (capability, err.received):
+            return
+        self._version_issue = (capability, err.received)
+        software = self.entry.data.get(CONF_SOFTWARE_VERSION) or "unknown"
+        self.logger.warning(
+            "%s: the pump answered its %s in data version %s, which this version can't read "
+            "(it reads %s; pump software %s); raising a repair issue",
+            self.entry.title,
+            capability,
+            err.received,
+            err.expected,
+            software,
+        )
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            learn_more_url=ISSUES_URL,
+            translation_key=ISSUE_UNKNOWN_DATA_VERSION,
+            translation_placeholders={
+                "name": self.entry.title,
+                "object": capability.replace("_", " "),
+                "received": str(err.received),
+                "expected": " or ".join(str(v) for v in accepted_versions(err)),
+                "software": software,
+            },
+        )
+
     def _clear_issues(self) -> None:
         for issue_id in (ISSUE_PROXY_FORGETS_BOND, ISSUE_PROXY_CANNOT_PAIR, ISSUE_UNREACHABLE):
             ir.async_delete_issue(self.hass, DOMAIN, f"{issue_id}_{self.entry.entry_id}")
@@ -674,6 +729,10 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         now = time.monotonic()
         if self._failing_since is None:
             self._failing_since = now
+        if self.version_errors:
+            # The pump answers; "unreachable" would send the user re-pairing for nothing. This
+            # holds even when another object's fault is the error that ended the poll.
+            self._update_version_issue()
         elif now - self._failing_since >= OUTAGE_ISSUE_AFTER and self.advertising:
             self._raise_issue(ISSUE_UNREACHABLE, {"error": self.last_error})
         if (
@@ -706,3 +765,8 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         self._reset_pairing_evidence()
         if self.reauth_raised:
             self._close_open_reauth()
+
+
+def accepted_versions(err: ObjectVersionError) -> tuple[int, ...]:
+    """Return the versions the library reads for the refused object (0.5.1 adds compatible ones)."""
+    return (err.expected, *getattr(err, "compatible", ()))

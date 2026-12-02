@@ -369,6 +369,10 @@
           "still_unsupported": "The pump reported an identity this version can't read after all. Please open an issue with its diagnostics."
         }
       }
+    },
+    "unknown_data_version": {
+      "title": "{name} sends data this version can't read",
+      "description": "The pump answered its {object} in data version {received}; this version of the integration reads version {expected}. This usually follows a pump software update (pump software: {software}).\n\nThe sensors fed by that data show unknown; the others keep working (if the pump's flow and its power both come in unreadable data, the whole pump shows unavailable). Pairing again or restarting the Bluetooth proxy won't help.\n\nUpdate the integration if a newer version is out. If not, please open an issue and attach the pump's diagnostics: they hold the reply the pump sent.\n\nThis issue closes by itself once the pump's data can be read again."
     }
   }
 }

@@ -172,6 +172,10 @@ actions:
 - **Repair "… cannot pair".** The proxy's ESPHome can't pair; update it.
 - **Repair "… has not answered for an hour".** The pump is advertising but every reading fails.
   Close the Grundfos GO app, restart the proxy, or *Reconfigure*.
+- **Repair "… sends data this version can't read".** The pump answered some of its values in a
+  data version this integration doesn't know, usually after a pump software update. Those
+  sensors show unknown; the others keep working. Re-pairing won't help: update the integration,
+  or open an issue with the diagnostics, which keep the pump's reply.
 - **Pairing says "the pump paired but did not answer".** Some ALPHA3 pumps encrypt and then
   never answer until they're reset to factory settings (esphome/issues#4736). Nobody has seen
   an ALPHA2 GO do it. Switch the pump off and on, then try again.

@@ -20,7 +20,7 @@ from .const import (
     CONF_SERIAL_NUMBER,
     CONF_UNIT_NAME,
 )
-from .coordinator import GrundfosConfigEntry
+from .coordinator import GrundfosConfigEntry, accepted_versions
 from .redact import REDACTED, redact_address, scrub, scrub_scanners
 
 TO_REDACT = {CONF_SERIAL_NUMBER, CONF_UNIT_NAME}
@@ -152,5 +152,15 @@ async def async_get_config_entry_diagnostics(
         },
         "data": _plain(coordinator.data),
         "last_frames": [{"direction": d, "frame": f} for d, f in coordinator.last_frames],
+        # A reply in a data version this integration can't read, kept whole for whoever adds it.
+        "unreadable_objects": [
+            {
+                "object": key,
+                "version": err.received,
+                "reads_versions": list(accepted_versions(err)),
+                "frame": None if err.raw is None else err.raw.hex(" "),
+            }
+            for key, err in coordinator.version_errors
+        ],
         "capture": capture,
     }
