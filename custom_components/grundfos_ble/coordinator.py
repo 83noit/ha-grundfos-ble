@@ -43,6 +43,7 @@ from grundfos_ble import (
     GrundfosPump,
     Measurements,
     NotSupported,
+    ObjectVersionError,
     OperationState,
     PairingRequired,
     PairingUnsupported,
@@ -53,6 +54,10 @@ from grundfos_ble import (
     UserSetpoint,
     parse_advertisement,
 )
+
+# Not exported from the package root; the exact version pin in manifest.json keeps them stable.
+from grundfos_ble.pump import decode_measurements
+from grundfos_ble.registry import alpha2go
 
 from .const import (
     ADVERT_STALE_SECONDS,
@@ -433,7 +438,9 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         brings the link up once more and goes on from the object that failed; an object that
         stays silent on the fresh link is skipped for 1, 2, 4 ... 32 polls.
         """
-        data = PumpData(measurements=await pump.read_measurements(), polled_at=time.monotonic())
+        data = PumpData(
+            measurements=await self._read_measurements(pump), polled_at=time.monotonic()
+        )
         read: set[str] = set()
 
         async def operation() -> None:
@@ -509,6 +516,29 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
                     self.logger.info("%s: %s answers again", self.entry.title, key)
         data.read = frozenset(read)
         return data
+
+    async def _read_measurements(self, pump: GrundfosPump) -> Measurements:
+        """Read the process values and the motor state, keeping one when the other fails.
+
+        A pump software update can change one object's layout (the motor state went from
+        version 2 to 3 on the ALPHA HWR); the values of the other object are still good. Only
+        when neither can be read does the poll fail. Any other fault (a lost link, a corrupt or
+        malformed frame) fails it at once, as before: the last readings then stay until
+        FAILURES_BEFORE_UNAVAILABLE polls have failed, rather than half of them going unknown.
+        """
+        parts: dict[str, bytes] = {}
+        problems: list[GrundfosError] = []
+        for spec in (alpha2go.PROCESS_VALUES, alpha2go.MOTOR_STATE):
+            try:
+                parts[spec.key] = (await pump.get_object(spec)).data
+            except (NotSupported, ObjectVersionError) as err:
+                self._note_object_problem(spec.key, err)
+                problems.append(err)
+        if not parts:
+            raise problems[0]
+        return decode_measurements(
+            parts.get(alpha2go.PROCESS_VALUES.key, b""), parts.get(alpha2go.MOTOR_STATE.key, b"")
+        )
 
     def _note_silence(self, key: str) -> None:
         """Skip an object that went silent on a fresh link for 1, 2, 4 ... 32 polls."""

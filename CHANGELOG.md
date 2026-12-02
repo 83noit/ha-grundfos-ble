@@ -6,6 +6,13 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- When the pump answers the process values (flow, head) or the motor state (power, speed,
+  voltages) in a form this version can't read, the other one's sensors keep working; only
+  those of the unreadable object show unknown. Before, the whole pump went unavailable, as an
+  ALPHA HWR on older pump software did ([#8](https://github.com/83noit/ha-grundfos-ble/issues/8)).
+
 ## [0.3.0] - 2026-11-25
 
 Everything in 0.3.0b1 and 0.3.0b2 below. The ALPHA HWR support is confirmed by the owner of an

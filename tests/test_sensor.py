@@ -24,24 +24,38 @@ from grundfos_ble import (
     Statistics,
     Temperatures,
 )
-from grundfos_ble.genibus.objects import parse_get_reply
+from grundfos_ble.genibus.objects import ObjectReply, parse_get_reply
 from grundfos_ble.genibus.telegram import Telegram
 from grundfos_ble.pump import decode_measurements
+from grundfos_ble.registry import alpha2go
+from grundfos_ble.registry.base import ObjectSpec
 from grundfos_ble.testing import load_fixture
 
 from .conftest import LIB_FIXTURES, PUMP_ADDRESS, FakeProxyScanner
 
 
-def _measurements() -> Any:
+def _measurement_objects() -> dict[str, ObjectReply]:
     exchanges = load_fixture(LIB_FIXTURES / "measured-2026-11-09.hex")
-    process = parse_get_reply(Telegram.decode(exchanges[0].reply).apdu)[0].data
-    motor = parse_get_reply(Telegram.decode(exchanges[1].reply).apdu)[0].data
-    return decode_measurements(process, motor)
+    return {
+        spec.key: parse_get_reply(Telegram.decode(exchange.reply).apdu)[0]
+        for spec, exchange in zip(
+            (alpha2go.PROCESS_VALUES, alpha2go.MOTOR_STATE), exchanges, strict=False
+        )
+    }
+
+
+def _measurements() -> Any:
+    objects = _measurement_objects()
+    return decode_measurements(objects["process_values"].data, objects["motor_state"].data)
+
+
+async def _get_object(spec: ObjectSpec) -> ObjectReply:
+    return _measurement_objects()[spec.key]
 
 
 def _mock_pump(**overrides: Any) -> MagicMock:
     pump = MagicMock()
-    pump.read_measurements = AsyncMock(return_value=_measurements())
+    pump.get_object = AsyncMock(side_effect=_get_object)
     pump.read_operation = AsyncMock(
         return_value=OperationState(1, 0, int(ControlMode.CONSTANT_PRESSURE), 24510.0)
     )
