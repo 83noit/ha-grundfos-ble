@@ -112,6 +112,20 @@ async def async_get_config_entry_diagnostics(
                 "scanners_hearing_the_pump": scanners,
                 "advertisement": None if raw is None else raw.hex(" "),
             },
+            "alpha3_controls": _plain(
+                getattr(
+                    getattr(getattr(entry, "runtime_data", None), "controls", None),
+                    "report",
+                    None,
+                )
+            ),
+            "alpha3_probe": _plain(
+                getattr(
+                    getattr(getattr(entry, "runtime_data", None), "prober", None),
+                    "diagnostics_data",
+                    None,
+                )
+            ),
             "capture": capture,
         }
     coordinator = entry.runtime_data

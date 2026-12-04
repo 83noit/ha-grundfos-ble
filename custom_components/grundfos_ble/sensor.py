@@ -32,6 +32,9 @@ from homeassistant.helpers.typing import StateType
 
 from grundfos_ble import ControlMode, ErrorCode, OperationMode
 
+from .alpha3_app import STATE_SENSORS
+from .alpha3_live import SENSORS as ALPHA3_SENSORS
+from .alpha3_live import Alpha3Coordinator, Alpha3Sensor
 from .const import (
     CAP_ALARMS,
     CAP_ENERGY,
@@ -407,6 +410,15 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Create the sensors this pump supports."""
+    # An ALPHA3 collect-only entry stores an Alpha3Coordinator here (see __init__.py), which the
+    # entry's declared GrundfosCoordinator type does not express.
+    runtime_data: object = entry.runtime_data
+    if isinstance(runtime_data, Alpha3Coordinator):
+        async_add_entities(
+            Alpha3Sensor(runtime_data, description)
+            for description in (*ALPHA3_SENSORS, *STATE_SENSORS)
+        )
+        return
     coordinator = entry.runtime_data
     async_add_entities(
         GrundfosSensor(coordinator, description)
