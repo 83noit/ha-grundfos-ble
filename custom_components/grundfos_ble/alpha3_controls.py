@@ -28,6 +28,7 @@ from .alpha3_modes import (
     STEPS,
     check_states,
     run_mode_step,
+    slot_pressure,
     verify_after_disconnect,
 )
 from .alpha3_setpoint import (
@@ -56,6 +57,8 @@ EXTERNAL_EVENT = "grundfos_ble_external_change"
 
 MODE_OPTIONS: dict[int, str] = {
     0: "constant_pressure",
+    1: "proportional_pressure",
+    2: "constant_curve",
     13: "radiator_autoadapt",
     14: "underfloor_autoadapt",
     15: "combined_autoadapt",
@@ -254,7 +257,13 @@ class Alpha3Controls:
         if target == 0:
             stored = data.get("cp_setpoint_pa")
             held = data.get("effective_setpoint_pa")
-            if stored is None or held is None or stored > held + MAX_STEP_UP_PA:
+            if held is None and current == 2 and data.get("head_m") is not None:
+                held = data["head_m"] * PA_PER_M  # the slot of the constant curve is rpm
+            if (
+                stored is None
+                or (held is None and current != 2)
+                or (held is not None and stored > held + MAX_STEP_UP_PA)
+            ):
                 raise HomeAssistantError(
                     "Set the constant pressure setpoint first (at most 0.3 m above the "
                     "current head); the stored value would raise the head"
@@ -450,7 +459,7 @@ def _data_after(states: dict[str, Any], mode: int, cp: dict[str, Any]) -> dict[s
         "control_mode_code": mode,
         "operation_mode_code": effective.get("byte_1"),
         "control_source_code": effective.get("byte_0"),
-        "effective_setpoint_pa": effective.get("float_slot_raw"),
+        "effective_setpoint_pa": slot_pressure(mode, effective.get("float_slot_raw")),
         **cp,
     }
 

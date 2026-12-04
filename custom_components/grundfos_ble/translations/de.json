@@ -20,6 +20,8 @@
         "name": "Regelmodus",
         "state": {
           "constant_pressure": "Konstantdruck",
+          "proportional_pressure": "Proportionaldruck",
+          "constant_curve": "Konstantkennlinie",
           "radiator_autoadapt": "Heizkörper AUTOADAPT",
           "underfloor_autoadapt": "Fußbodenheizung AUTOADAPT",
           "combined_autoadapt": "Heizkörper und Fußbodenheizung AUTOADAPT"

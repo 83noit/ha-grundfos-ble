@@ -347,6 +347,8 @@
         "name": "Control mode",
         "state": {
           "constant_pressure": "Constant pressure",
+          "proportional_pressure": "Proportional pressure",
+          "constant_curve": "Constant curve",
           "radiator_autoadapt": "Radiator AUTOADAPT",
           "underfloor_autoadapt": "Underfloor AUTOADAPT",
           "combined_autoadapt": "Radiator and underfloor AUTOADAPT"

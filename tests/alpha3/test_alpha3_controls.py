@@ -48,6 +48,7 @@ def load_controller(store, log_store=None):
         "CONFIRMATION": write.CONFIRMATION,
         "STEPS": write.STEPS,
         "check_states": write.check_states,
+        "slot_pressure": write.slot_pressure,
         "run_mode_step": AsyncMock(),
         "verify_after_disconnect": AsyncMock(),
         "__package__": "custom_components.grundfos_ble",
@@ -417,6 +418,84 @@ class SetpointTests(ControlCase):
             with self.assertRaises(RuntimeError):
                 await self.controller.async_select(option)
         self.assertEqual(self.ns["run_mode_step"].await_count, 1)
+
+
+class NewModeTests(ControlCase):
+    """Proportional pressure and the constant curve are reachable only from modes 0 and 14."""
+
+    async def test_steps_from_constant_pressure_and_back(self):
+        for option, target, out_step, back_step in (
+            ("proportional_pressure", 1, "to_proportional_from_cp", "proportional_to_cp"),
+            ("constant_curve", 2, "to_constant_curve_from_cp", "constant_curve_to_cp"),
+        ):
+            with self.subTest(option=option):
+                self.coordinator.data = {
+                    "control_mode_code": 0,
+                    "states": states(0),
+                    "cp_setpoint_pa": 14706.0,
+                    "effective_setpoint_pa": 14706.0,
+                }
+                self.ns["verify_after_disconnect"].return_value = states(target)
+                await self.controller.async_select(option)
+                self.assertEqual(self.ns["run_mode_step"].await_args.kwargs["step"], out_step)
+                self.assertEqual(self.coordinator.data["control_mode_code"], target)
+                # In the other mode the setpoint slot shows that mode's setpoint (higher here).
+                self.coordinator.data["effective_setpoint_pa"] = 29412.0
+                self.ns["verify_after_disconnect"].return_value = states(0)
+                await self.controller.async_select("constant_pressure")
+                self.assertEqual(self.ns["run_mode_step"].await_args.kwargs["step"], back_step)
+                self.assertFalse(self.controller.locked)
+
+    async def test_other_pairs_are_refused_without_lock_or_set(self):
+        for current, option in (
+            (1, "constant_curve"),
+            (2, "proportional_pressure"),
+            (13, "proportional_pressure"),
+            (15, "constant_curve"),
+        ):
+            self.coordinator.data = {"control_mode_code": current, "states": states(14)}
+            with self.assertRaises(RuntimeError):
+                await self.controller.async_select(option)
+        self.ns["run_mode_step"].assert_not_awaited()
+        self.assertFalse(self.controller.locked)
+
+
+class ConstantCurveReturnTests(ControlCase):
+    """The slot of the constant curve is rpm, so the step-up guard must not compare it."""
+
+    BASE = {  # noqa: RUF012 - read-only test fixture
+        "control_mode_code": 2,
+        "states": states(2),
+        "cp_setpoint_pa": 18627.45,
+        "effective_setpoint_pa": None,
+    }
+
+    async def test_return_from_the_constant_curve_uses_the_estimated_head(self):
+        self.ns["verify_after_disconnect"].return_value = states(0)
+        self.coordinator.data = self.BASE | {"head_m": 3.0}
+        await self.controller.async_select("constant_pressure")
+        self.assertEqual(self.ns["run_mode_step"].await_args.kwargs["step"], "constant_curve_to_cp")
+
+    async def test_return_is_refused_when_the_stored_value_is_far_above_the_head(self):
+        self.coordinator.data = self.BASE | {"head_m": 1.0, "cp_setpoint_pa": 40000.0}
+        with self.assertRaises(RuntimeError):
+            await self.controller.async_select("constant_pressure")
+        self.ns["run_mode_step"].assert_not_awaited()
+        self.assertFalse(self.controller.locked)
+
+    async def test_return_without_any_comparable_head_is_allowed(self):
+        self.ns["verify_after_disconnect"].return_value = states(0)
+        self.coordinator.data = dict(self.BASE)
+        await self.controller.async_select("constant_pressure")
+        self.ns["run_mode_step"].assert_awaited_once()
+
+    async def test_other_modes_still_need_a_comparable_head(self):
+        self.coordinator.data = self.BASE | {
+            "control_mode_code": 14,
+            "effective_setpoint_pa": None,
+        }
+        with self.assertRaises(RuntimeError):
+            await self.controller.async_select("constant_pressure")
 
 
 class ObserveTests(ControlCase):

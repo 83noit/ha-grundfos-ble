@@ -21,6 +21,7 @@ from .alpha3_capture import (
 )
 from .alpha3_counters import COUNTER_READS, counter_request, decode_counter_frame
 from .alpha3_faults import FAULT_READS, decode_fault_frame, fault_request
+from .alpha3_modes import slot_pressure
 from .alpha3_setpoint import CP_READS, cp_request, decode_cp_frame
 
 
@@ -73,7 +74,9 @@ async def read_snapshot(
                     control_mode_code=effective["byte_2"],
                     operation_mode_code=effective["byte_1"],
                     control_source_code=effective["byte_0"],
-                    effective_setpoint_pa=effective["float_slot_raw"],
+                    effective_setpoint_pa=slot_pressure(
+                        effective["byte_2"], effective["float_slot_raw"]
+                    ),
                 )
             if include_counters:
                 for counter_spec in COUNTER_READS:

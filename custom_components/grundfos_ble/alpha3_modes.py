@@ -32,8 +32,32 @@ STEPS = {
     "radiator_to_underfloor": (13, 14),
     "to_constant_pressure": (14, 0),
     "constant_pressure_to_underfloor": (0, 14),
+    # Implemented for a short, supervised test on 2026-12-04 (not yet hardware-verified):
+    # proportional pressure (1) and the constant curve (2), each from and to modes 0 and 14.
+    "to_proportional_from_cp": (0, 1),
+    "proportional_to_cp": (1, 0),
+    "to_proportional_from_underfloor": (14, 1),
+    "proportional_to_underfloor": (1, 14),
+    "to_constant_curve_from_cp": (0, 2),
+    "constant_curve_to_cp": (2, 0),
+    "to_constant_curve_from_underfloor": (14, 2),
+    "constant_curve_to_underfloor": (2, 14),
 }
 CONFIRMATION = "ALPHA3 supervised 14-15-14"
+SETTLE_READS = 3
+"""Reads of the state objects after a positively acknowledged SET before it counts as unclear.
+
+The pump needed a moment to show the constant curve (mode 2) on 2026-12-04; a later GET
+confirmed it. Only GETs are repeated, never the SET."""
+SETTLE_PAUSE = 2.0
+PRESSURE_MODES = frozenset({0, 1, 13, 14, 15})
+"""Modes whose setpoint slot (86/8 float) is a pressure in pascal. In the constant curve
+(mode 2) the slot is a speed in rpm (3800 observed)."""
+
+
+def slot_pressure(mode: int | None, slot: float | None) -> float | None:
+    """Return the setpoint slot as pascal, or None when it is not a pressure."""
+    return slot if mode in PRESSURE_MODES else None
 
 
 class TestRefused(ValueError):  # noqa: N818 - public name used by callers and tests
@@ -195,7 +219,16 @@ async def run_mode_step(
             diagnostic["ack_confirmed"] = True
             after = await read_states(transport, diagnostic=diagnostic, phase="after")
             diagnostic["phase"] = "check_after"
-            check_states(after, new, diagnostic=diagnostic)
+            for attempt in range(SETTLE_READS):
+                try:
+                    check_states(after, new, diagnostic=diagnostic)
+                    break
+                except TestRefused:
+                    if attempt == SETTLE_READS - 1:
+                        raise
+                    await asyncio.sleep(SETTLE_PAUSE)
+                    after = await read_states(transport, diagnostic=diagnostic, phase="after")
+                    diagnostic["phase"] = "check_after"
             return {
                 "step": step,
                 "before": before,

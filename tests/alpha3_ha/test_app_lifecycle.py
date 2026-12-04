@@ -133,6 +133,8 @@ async def test_opt_in_registers_effective_mode_and_ack_button(hass):
         assert hass.states.get(button).state == "unavailable"
         assert hass.states.get(selector).attributes["options"] == [
             "constant_pressure",
+            "proportional_pressure",
+            "constant_curve",
             "radiator_autoadapt",
             "underfloor_autoadapt",
             "combined_autoadapt",

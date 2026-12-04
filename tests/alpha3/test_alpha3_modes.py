@@ -115,6 +115,63 @@ class WriteTests(unittest.TestCase):
                 raw = bytes.fromhex(f"0006{old:02x}7fffffff")
                 write.build_mode_request(raw, old, new)
 
+    def test_proportional_and_constant_curve_steps_send_one_set_each(self):
+        steps = {
+            "to_proportional_from_cp": (0, 1),
+            "proportional_to_cp": (1, 0),
+            "to_proportional_from_underfloor": (14, 1),
+            "proportional_to_underfloor": (1, 14),
+            "to_constant_curve_from_cp": (0, 2),
+            "constant_curve_to_cp": (2, 0),
+            "to_constant_curve_from_underfloor": (14, 2),
+            "constant_curve_to_underfloor": (2, 14),
+        }
+        for step, (old, new) in steps.items():
+            with self.subTest(step=step):
+                transport = WriteReplay(old, new)
+                result = self.run_step(transport, step)
+                self.assertTrue(result["verified_in_session"])
+                sets = [r for r in transport.requests if r.apdu.op == Operation.SET]
+                self.assertEqual(len(sets), 1)
+                self.assertEqual(
+                    sets[0].apdu.data.hex(), f"56000a012f010000070006{new:02x}7fffffff"
+                )
+
+    def test_other_pairs_among_the_new_modes_are_refused(self):
+        for old, new in ((1, 2), (2, 1), (13, 1), (1, 13), (15, 2), (2, 15), (1, 15)):
+            with self.subTest(old=old, new=new), self.assertRaises(write.TestRefused):
+                write.build_mode_request(bytes.fromhex(f"0006{old:02x}7fffffff"), old, new)
+
+    def test_state_that_settles_after_the_ack_is_read_again_without_a_second_set(self):
+        transport = WriteReplay(14, 15)
+        # The first read after the ACK still shows the old mode (as the pump did for mode 2).
+        stale = [state_frame(i, 14) for i in range(3)]
+        transport.responses = transport.responses[:4] + stale + transport.responses[4:]
+        with patch.object(write, "SETTLE_PAUSE", 0):
+            result = self.run_step(transport, "to_combined")
+        self.assertTrue(result["verified_in_session"])
+        sets = [r for r in transport.requests if r.apdu.op == Operation.SET]
+        self.assertEqual(len(sets), 1)
+        self.assertEqual(len(transport.requests), 10)
+        self.assertTrue(
+            all(r.apdu.op == Operation.GET for r in transport.requests if r not in sets)
+        )
+
+    def test_state_that_never_settles_is_uncertain_after_three_reads(self):
+        transport = WriteReplay(14, 15)
+        stale = [state_frame(i, 14) for i in range(3)] * 3
+        transport.responses = transport.responses[:4] + stale
+        with patch.object(write, "SETTLE_PAUSE", 0), self.assertRaises(write.StateUncertain):
+            self.run_step(transport, "to_combined")
+        self.assertEqual(sum(r.apdu.op == Operation.SET for r in transport.requests), 1)
+        self.assertEqual(len(transport.requests), 4 + 9)
+
+    def test_setpoint_slot_is_pascal_only_in_pressure_modes(self):
+        for mode in (0, 1, 13, 14, 15):
+            self.assertEqual(write.slot_pressure(mode, 19607.8), 19607.8)
+        self.assertIsNone(write.slot_pressure(2, 3800.0))  # rpm in the constant curve
+        self.assertIsNone(write.slot_pressure(None, 1.0))
+
     def test_wrong_confirmation_never_connects(self):
         transport = WriteReplay()
         with self.assertRaises(write.TestRefused):
@@ -199,8 +256,11 @@ class WriteTests(unittest.TestCase):
 
     def test_failed_checks_preserve_ack_and_raw_snapshots(self):
         diagnostic = {}
-        with self.assertRaises(write.StateUncertain):
-            self.run_step(WriteReplay(target=14), diagnostic=diagnostic)
+        transport = WriteReplay(target=14)
+        # The state never reaches the target: the settle reads see the same answers again.
+        transport.responses += transport.responses[4:] * (write.SETTLE_READS - 1)
+        with patch.object(write, "SETTLE_PAUSE", 0), self.assertRaises(write.StateUncertain):
+            self.run_step(transport, diagnostic=diagnostic)
         self.assertEqual(diagnostic["phase"], "check_after")
         self.assertTrue(diagnostic["set_attempted"])
         self.assertTrue(diagnostic["ack_confirmed"])
