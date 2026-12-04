@@ -27,14 +27,21 @@ from homeassistant.const import (
     UnitOfVolumeFlowRate,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
 from grundfos_ble import ControlMode, ErrorCode, OperationMode
 
 from .alpha3_app import STATE_SENSORS
+from .alpha3_live import (
+    FAULT_COUNT_KEYS,
+    Alpha3Coordinator,
+    Alpha3FaultSensor,
+    Alpha3OperationSensor,
+    Alpha3Sensor,
+)
 from .alpha3_live import SENSORS as ALPHA3_SENSORS
-from .alpha3_live import Alpha3Coordinator, Alpha3Sensor
 from .const import (
     CAP_ALARMS,
     CAP_ENERGY,
@@ -414,10 +421,15 @@ async def async_setup_entry(
     # entry's declared GrundfosCoordinator type does not express.
     runtime_data: object = entry.runtime_data
     if isinstance(runtime_data, Alpha3Coordinator):
-        async_add_entities(
-            Alpha3Sensor(runtime_data, description)
+        alpha3_entities: list[Entity] = [
+            (Alpha3FaultSensor if description.key in FAULT_COUNT_KEYS else Alpha3Sensor)(
+                runtime_data, description
+            )
             for description in (*ALPHA3_SENSORS, *STATE_SENSORS)
-        )
+        ]
+        if runtime_data.controls is not None:
+            alpha3_entities.append(Alpha3OperationSensor(runtime_data))
+        async_add_entities(alpha3_entities)
         return
     coordinator = entry.runtime_data
     async_add_entities(

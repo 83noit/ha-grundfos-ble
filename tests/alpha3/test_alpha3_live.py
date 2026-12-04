@@ -6,7 +6,7 @@ These are focused unit tests, not a full Home Assistant integration test.
 import ast
 import asyncio
 from contextlib import suppress
-from datetime import timedelta
+from datetime import datetime, timedelta
 import logging
 from types import SimpleNamespace
 import unittest
@@ -58,9 +58,11 @@ def load_actual_module():
         TIMESTAMP="timestamp",
         ENERGY="energy",
         DURATION="duration",
+        PRESSURE="pressure",
     )
     namespace = {
         "asyncio": asyncio,
+        "datetime": datetime,
         "suppress": suppress,
         "timedelta": timedelta,
         "logging": logging,
@@ -76,6 +78,7 @@ def load_actual_module():
             MEASUREMENT="measurement", TOTAL_INCREASING="total_increasing"
         ),
         "EntityCategory": SimpleNamespace(DIAGNOSTIC="diagnostic"),
+        "Platform": SimpleNamespace(SENSOR="sensor"),
         "SensorEntity": type("SensorEntity", (), {}),
         "CoordinatorEntity": Entity,
         "DataUpdateCoordinator": Coordinator,

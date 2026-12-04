@@ -23,13 +23,15 @@ from .alpha3_capture import (
     state_request,
 )
 
-# 14<->15 verified on hardware 2026-12-03/04. 14<->13 approved for a supervised test
-# on 2026-12-04; direct 13<->15 changes are deliberately not offered.
+# 14<->15 and 14<->13 verified on hardware 2026-12-03/04. 14<->0 (constant pressure) is
+# implemented but NOT yet hardware-verified. Other direct changes are deliberately not offered.
 STEPS = {
     "to_combined": (14, 15),
     "restore_underfloor": (15, 14),
     "to_radiator": (14, 13),
     "radiator_to_underfloor": (13, 14),
+    "to_constant_pressure": (14, 0),
+    "constant_pressure_to_underfloor": (0, 14),
 }
 CONFIRMATION = "ALPHA3 supervised 14-15-14"
 

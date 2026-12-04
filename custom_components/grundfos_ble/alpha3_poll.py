@@ -20,6 +20,8 @@ from .alpha3_capture import (
     state_request,
 )
 from .alpha3_counters import COUNTER_READS, counter_request, decode_counter_frame
+from .alpha3_faults import FAULT_READS, decode_fault_frame, fault_request
+from .alpha3_setpoint import CP_READS, cp_request, decode_cp_frame
 
 
 async def read_snapshot(
@@ -28,6 +30,8 @@ async def read_snapshot(
     expected_source: str | None = None,
     include_states: bool = False,
     include_counters: bool = False,
+    include_cp: bool = False,
+    include_faults: bool = False,
 ) -> dict[str, Any]:
     """Connect, verify identity, read two objects and always disconnect.
 
@@ -69,6 +73,7 @@ async def read_snapshot(
                     control_mode_code=effective["byte_2"],
                     operation_mode_code=effective["byte_1"],
                     control_source_code=effective["byte_0"],
+                    effective_setpoint_pa=effective["float_slot_raw"],
                 )
             if include_counters:
                 for counter_spec in COUNTER_READS:
@@ -80,6 +85,25 @@ async def read_snapshot(
                     except LayoutError:
                         # Unexpected layout: keep the rest of the poll.
                         values.update(dict.fromkeys(counter_spec.keys))
+            if include_cp:
+                for cp_spec in CP_READS:
+                    reply = await transport.request(cp_request(cp_spec), timeout=10.0)
+                    if reply.raw is None:
+                        raise ValueError("missing original setpoint frame")
+                    try:
+                        decoded = decode_cp_frame(cp_spec, reply.raw)
+                        values.update({key: decoded[key] for key in cp_spec.keys})
+                    except LayoutError:
+                        values.update(dict.fromkeys(cp_spec.keys))
+            if include_faults:
+                for fault_spec in FAULT_READS:
+                    reply = await transport.request(fault_request(fault_spec), timeout=10.0)
+                    if reply.raw is None:
+                        raise ValueError("missing original fault frame")
+                    try:
+                        values.update(decode_fault_frame(fault_spec, reply.raw))
+                    except LayoutError:
+                        values.update({fault_spec.count_key: None, fault_spec.codes_key: None})
             values["last_success"] = datetime.now(UTC)
             return values
     finally:

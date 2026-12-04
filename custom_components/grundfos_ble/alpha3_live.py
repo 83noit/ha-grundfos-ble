@@ -77,6 +77,10 @@ class Alpha3Coordinator(DataUpdateCoordinator["dict[str, Any]"]):
         self.poll_task: asyncio.Task[Any] | None = None
         self.stopping = False
         self.paused = False
+        # Set up by alpha3_app before the first refresh; defaults keep the poll self-contained.
+        self.controls = None
+        self.prober = None
+        self.platforms = [Platform.SENSOR]
         self.snapshot_options: dict[str, bool] = {}
         self.device_info = DeviceInfo(
             identifiers={("grundfos_ble", self.address)},
@@ -112,12 +116,16 @@ class Alpha3Coordinator(DataUpdateCoordinator["dict[str, Any]"]):
                 max_attempts=1,
                 connect_timeout=10.0,
             )
-            return await read_snapshot(
+            snapshot = await read_snapshot(
                 transport, expected_source=self.source, **self.snapshot_options
             )
+            if self.controls is not None:
+                await self.controls.async_observe(snapshot)
         except (GrundfosError, ValueError, TimeoutError) as err:
             # Do not log exception text containing Bluetooth addresses or frames.
             raise UpdateFailed(f"ALPHA3 reading failed ({type(err).__name__})") from None
+        else:
+            return snapshot
         finally:
             self.poll_task = None
 
@@ -197,6 +205,15 @@ SENSORS = (
         suggested_display_precision=3,
     ),
     SensorEntityDescription(
+        key="effective_setpoint_pa",
+        name="Sollwert effektiv (Slot 86/8)",
+        native_unit_of_measurement="Pa",
+        device_class=SensorDeviceClass.PRESSURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        suggested_display_precision=0,
+    ),
+    SensorEntityDescription(
         key="energy_kwh",
         name="Energie",
         native_unit_of_measurement="kWh",
@@ -220,6 +237,75 @@ SENSORS = (
         icon="mdi:counter",
         state_class=SensorStateClass.TOTAL_INCREASING,
         entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SensorEntityDescription(
+        key="alarm_count",
+        name="Aktive Alarme",
+        icon="mdi:alert-circle-outline",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SensorEntityDescription(
+        key="warning_count",
+        name="Aktive Warnungen",
+        icon="mdi:alert-outline",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SensorEntityDescription(
+        key="starts_last_hour",
+        name="Starts letzte Stunde",
+        icon="mdi:counter",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    SensorEntityDescription(
+        key="starts_last_24h",
+        name="Starts letzte 24 h",
+        icon="mdi:counter",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    SensorEntityDescription(
+        key="running_time_24h_s",
+        name="Laufzeit letzte 24 h",
+        native_unit_of_measurement="s",
+        suggested_unit_of_measurement="h",
+        device_class=SensorDeviceClass.DURATION,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        suggested_display_precision=1,
+    ),
+    SensorEntityDescription(
+        key="last_cycle_s",
+        name="Dauer letzter Lauf",
+        native_unit_of_measurement="s",
+        suggested_unit_of_measurement="h",
+        device_class=SensorDeviceClass.DURATION,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        suggested_display_precision=1,
+    ),
+    SensorEntityDescription(
+        key="power_ups",
+        name="Netzzuschaltungen",
+        icon="mdi:power-plug",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    SensorEntityDescription(
+        key="power_on_time_s",
+        name="Netzzeit",
+        native_unit_of_measurement="s",
+        suggested_unit_of_measurement="h",
+        device_class=SensorDeviceClass.DURATION,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        suggested_display_precision=0,
     ),
     SensorEntityDescription(
         key="last_success",
@@ -269,3 +355,59 @@ class Alpha3Sensor(CoordinatorEntity[Alpha3Coordinator], SensorEntity):
             "display_comparison_pending": True,
             "poll_interval_seconds": 60,
         }
+
+
+class Alpha3OperationSensor(CoordinatorEntity[Alpha3Coordinator], SensorEntity):
+    """Time of the last control operation; attributes carry the persistent log's last entry."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Letzter Steuervorgang"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:clipboard-text-clock"
+
+    def __init__(self, coordinator: Alpha3Coordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.address}_alpha3_last_operation"
+        self._attr_device_info = coordinator.device_info
+
+    @property
+    def available(self) -> bool:
+        """Available independently of polling: the log survives restarts."""
+        controls = self.coordinator.controls
+        return controls is not None and controls.last_entry is not None
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return when the last operation ended, or started if it never finished."""
+        controls = self.coordinator.controls
+        entry = None if controls is None else controls.last_entry
+        if entry is None:
+            return None
+        return datetime.fromisoformat(entry.get("time_end") or entry["time_start"])
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose the last entry without the raw payloads, which stay in the log file."""
+        controls = self.coordinator.controls
+        entry = None if controls is None else controls.last_entry
+        if entry is None:
+            return {}
+        return {
+            key: value
+            for key, value in entry.items()
+            if key not in ("states_before", "states_after", "cp_after")
+        } | {"control_locked": None if controls is None else controls.locked}
+
+
+FAULT_COUNT_KEYS = ("alarm_count", "warning_count")
+
+
+class Alpha3FaultSensor(Alpha3Sensor):
+    """Number of active alarms or warnings; the raw codes are an attribute."""
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Add the raw codes. They are not translated; the ALPHA3 code table is unverified."""
+        key = self.entity_description.key.replace("_count", "_codes")
+        return super().extra_state_attributes | {"codes": (self.coordinator.data or {}).get(key)}

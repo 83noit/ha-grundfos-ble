@@ -113,7 +113,7 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
             {
                 "SensorEntityDescription": lambda **kw: NS(**kw),
                 "EntityCategory": NS(DIAGNOSTIC="diagnostic"),
-                "Platform": NS(SENSOR="sensor", SELECT="select", BUTTON="button"),
+                "Platform": NS(SENSOR="sensor", SELECT="select", BUTTON="button", NUMBER="number"),
                 "Alpha3Controls": lambda *args: NS(async_initialize=initialized),
             },
         )
@@ -121,7 +121,12 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.coord.platforms, ["sensor"])
         self.assertEqual(
             self.coord.snapshot_options,
-            {"include_states": True, "include_counters": True},
+            {
+                "include_states": True,
+                "include_counters": True,
+                "include_faults": True,
+                "include_cp": False,
+            },
         )
         self.assertIsNone(self.coord.controls)
         initialized.assert_not_awaited()
@@ -134,7 +139,7 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
             {
                 "SensorEntityDescription": lambda **kw: NS(**kw),
                 "EntityCategory": NS(DIAGNOSTIC="diagnostic"),
-                "Platform": NS(SENSOR="sensor", SELECT="select", BUTTON="button"),
+                "Platform": NS(SENSOR="sensor", SELECT="select", BUTTON="button", NUMBER="number"),
                 "Alpha3Controls": lambda *args: NS(async_initialize=initialized),
             },
         )
@@ -142,7 +147,8 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
             None, NS(options={"alpha3_controls": True}), self.coord
         )
         initialized.assert_awaited_once()
-        self.assertEqual(self.coord.platforms, ["sensor", "select", "button"])
+        self.assertEqual(self.coord.platforms, ["sensor", "select", "button", "number"])
+        self.assertTrue(self.coord.snapshot_options["include_cp"])
 
 
 if __name__ == "__main__":

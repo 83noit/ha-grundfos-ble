@@ -39,7 +39,16 @@ STATISTICS = CounterSpec(
     ObjectRef(93, 1),
     248,
     frozenset({(1, 20), (2, 28)}),
-    ("operating_time_s", "start_count"),
+    (
+        "operating_time_s",
+        "start_count",
+        "starts_last_hour",
+        "starts_last_24h",
+        "running_time_24h_s",
+        "last_cycle_s",
+        "power_ups",
+        "power_on_time_s",
+    ),
 )
 COUNTER_READS = (ENERGY, STATISTICS)
 
@@ -76,10 +85,24 @@ def decode_counter_frame(spec: CounterSpec, frame: bytes) -> dict[str, Any]:
         if not math.isfinite(joules) or joules < 0:
             raise LayoutError("implausible energy value")
         return {"energy_kwh": joules / 3_600_000.0}
-    seconds, starts = (
-        int.from_bytes(obj.data[8:12], "big", signed=True),
-        int.from_bytes(obj.data[0:4], "big", signed=True),
-    )
-    if not 0 <= seconds <= MAX_COUNT or not 0 <= starts <= MAX_COUNT:
+    data = obj.data
+
+    def u32(offset: int) -> int:
+        return int.from_bytes(data[offset : offset + 4], "big", signed=True)
+
+    values = {
+        "operating_time_s": u32(8),
+        "start_count": u32(0),
+        # Layout of the further fields: ALPHA2 GO profile of grundfos-ble. Not shown in
+        # GO Remote, so only checked for plausibility against this pump's real answer.
+        "starts_last_hour": int.from_bytes(data[4:6], "big"),
+        "starts_last_24h": int.from_bytes(data[6:8], "big"),
+        "running_time_24h_s": u32(12),
+        "last_cycle_s": u32(16),
+    }
+    if header.version >= 2:
+        values["power_ups"] = u32(20)
+        values["power_on_time_s"] = u32(24)
+    if any(not 0 <= value <= MAX_COUNT for value in values.values()):
         raise LayoutError("implausible counter value")
-    return {"operating_time_s": seconds, "start_count": starts}
+    return values

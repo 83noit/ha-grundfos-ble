@@ -37,14 +37,26 @@ class CounterTests(unittest.TestCase):
 
     def test_real_statistics_version_2(self):
         value = counters.decode_counter_frame(counters.STATISTICS, real_frame("statistics"))
-        self.assertEqual(value, {"operating_time_s": 7530805, "start_count": 290})
+        self.assertEqual(value["operating_time_s"], 7530805)
+        self.assertEqual(value["start_count"], 290)
+        # Further fields (ALPHA2 GO layout, consistent with this pump's real answer).
+        self.assertEqual(value["starts_last_hour"], 0)
+        self.assertEqual(value["starts_last_24h"], 1)
+        self.assertEqual(value["running_time_24h_s"], 79002)
+        self.assertEqual(value["last_cycle_s"], 79002)
+        self.assertEqual(value["power_ups"], 291)
+        self.assertEqual(value["power_on_time_s"], 7531002)
 
     def test_statistics_version_1_is_accepted(self):
         data = bytearray(20)
         data[0:4] = (5).to_bytes(4, "big")
         data[8:12] = (3600).to_bytes(4, "big")
         value = counters.decode_counter_frame(counters.STATISTICS, frame(248, 1, bytes(data)))
-        self.assertEqual(value, {"operating_time_s": 3600, "start_count": 5})
+        self.assertEqual(value["operating_time_s"], 3600)
+        self.assertEqual(value["start_count"], 5)
+        # Version 1 has no power-up fields.
+        self.assertNotIn("power_ups", value)
+        self.assertNotIn("power_on_time_s", value)
 
     def test_unconfirmed_layouts_are_refused(self):
         bad = [

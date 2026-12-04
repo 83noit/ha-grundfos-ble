@@ -41,7 +41,7 @@ async def async_prepare_app(
         controls = Alpha3Controls(hass, entry, coordinator)
         await controls.async_initialize()
         coordinator.controls = controls
-        coordinator.platforms += [Platform.SELECT, Platform.BUTTON]
+        coordinator.platforms += [Platform.SELECT, Platform.BUTTON, Platform.NUMBER]
     if entry.options.get("alpha3_probe", False):
         # Read-only diagnostics: independent of the write opt-in.
         prober = Alpha3Prober(hass, entry, coordinator)
@@ -50,4 +50,10 @@ async def async_prepare_app(
         if Platform.BUTTON not in coordinator.platforms:
             coordinator.platforms.append(Platform.BUTTON)
     # Last, so no optional module can replace the options: states and counters.
-    coordinator.snapshot_options = {"include_states": True, "include_counters": True}
+    coordinator.snapshot_options = {
+        "include_states": True,
+        "include_counters": True,
+        "include_faults": True,
+        # Setpoint limits and stored setpoint are read (GET only) when the controls exist.
+        "include_cp": coordinator.controls is not None,
+    }

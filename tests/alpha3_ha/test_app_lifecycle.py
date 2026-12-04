@@ -53,6 +53,17 @@ def snapshot(mode=14):
         "control_mode_code": mode,
         "operation_mode_code": 0,
         "control_source_code": 1,
+        "effective_setpoint_pa": 28800.0,
+        "cp_setpoint_pa": 30000.0,
+        "cp_limit_min_pa": 14706.0,
+        "cp_limit_max_pa": 44118.0,
+        "cp_limit_default_pa": 29412.0,
+        "alarm_count": 0,
+        "alarm_codes": [],
+        "warning_count": 1,
+        "warning_codes": [7],
+        "starts_last_24h": 1,
+        "power_ups": 291,
         "energy_kwh": 44.99931185,
         "operating_time_s": 7530805,
         "start_count": 290,
@@ -90,7 +101,7 @@ async def test_default_is_read_only(hass):
     ):
         entry = await setup(hass, controls=None)
         registered = entry_entities(hass, entry)
-        assert len(registered) == 13
+        assert len(registered) == 22
         assert all(e.domain == "sensor" for e in registered)
         assert not hass.services.has_service(DOMAIN, "alpha3_supervised_mode_test")
         assert await hass.config_entries.async_unload(entry.entry_id)
@@ -115,12 +126,13 @@ async def test_opt_in_registers_effective_mode_and_ack_button(hass):
         AsyncMock(return_value=snapshot()),
     ):
         entry = await setup(hass)
-        assert len(entry_entities(hass, entry)) == 15
+        assert len(entry_entities(hass, entry)) == 26
         selector = entity_id(hass, entry, "control_mode")
         button = entity_id(hass, entry, "acknowledge")
         assert hass.states.get(selector).state == "underfloor_autoadapt"
         assert hass.states.get(button).state == "unavailable"
         assert hass.states.get(selector).attributes["options"] == [
+            "constant_pressure",
             "radiator_autoadapt",
             "underfloor_autoadapt",
             "combined_autoadapt",
@@ -332,7 +344,7 @@ async def test_probe_button_is_independent_of_write_opt_in(hass):
     ):
         entry = await setup_probe(hass)
         registered = entry_entities(hass, entry)
-        assert len(registered) == 14
+        assert len(registered) == 23
         assert {e.domain for e in registered} == {"sensor", "button"}
         assert entry.runtime_data.controls is None
         assert hass.states.get(entity_id(hass, entry, "probe")).state != "unavailable"
@@ -345,7 +357,7 @@ async def test_probe_and_controls_buttons_coexist(hass):
         AsyncMock(return_value=snapshot()),
     ):
         entry = await setup_probe(hass, controls=True)
-        assert len(entry_entities(hass, entry)) == 16
+        assert len(entry_entities(hass, entry)) == 27
         entity_id(hass, entry, "probe")
         entity_id(hass, entry, "acknowledge")
         assert await hass.config_entries.async_unload(entry.entry_id)
@@ -482,4 +494,162 @@ async def test_radiator_mode_round_trip_through_the_select_service(hass):
                 blocking=True,
             )
         assert steps == ["to_radiator", "radiator_to_underfloor"]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_setpoint_number_shows_pump_limits_and_hides_when_locked(hass):
+    with patch(
+        f"{PREFIX}.alpha3_live.Alpha3Coordinator._async_update_data",
+        AsyncMock(return_value=snapshot()),
+    ):
+        entry = await setup(hass)
+        number = entity_id(hass, entry, "cp_setpoint")
+        state = hass.states.get(number)
+        assert float(state.state) == pytest.approx(30000.0 / 9804.0, abs=1e-3)
+        assert state.attributes["min"] == pytest.approx(1.5, abs=0.01)
+        assert state.attributes["max"] == pytest.approx(4.5, abs=0.01)
+        assert state.attributes["unit_of_measurement"] == "m"
+        assert state.attributes["setpoint_pa"] == 30000.0
+        assert state.attributes["active"] is False
+        entry.runtime_data.controls.locked = True
+        entry.runtime_data.async_update_listeners()
+        await hass.async_block_till_done()
+        assert hass.states.get(number).state == "unavailable"
+        entry.runtime_data.controls.locked = False
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_number_service_writes_once_logs_and_shows_the_read_back(hass):
+    cp_after = {
+        "86/15": {
+            "cp_limit_default_pa": 29412.0,
+            "cp_limit_min_pa": 14706.0,
+            "cp_limit_max_pa": 44118.0,
+            "payload_hex": "00",
+        },
+        "86/16": {"cp_setpoint_pa": 2.6 * 9804.0, "payload_hex": "abcd"},
+    }
+
+    async def write(*args, **kwargs):
+        kwargs["diagnostic"].update(set_attempted=True, ack_confirmed=True, ack_status=0)
+        return {"mode": 14, "expected_payload_hex": "abcd"}
+
+    with (
+        patch(
+            f"{PREFIX}.alpha3_live.Alpha3Coordinator._async_update_data",
+            AsyncMock(return_value=snapshot()),
+        ),
+        patch(f"{PREFIX}.alpha3_controls.Alpha3Controls._transport", return_value=object()),
+        patch(f"{PREFIX}.alpha3_controls.run_setpoint_step", side_effect=write) as setter,
+        patch(
+            f"{PREFIX}.alpha3_controls.verify_setpoint_after_disconnect",
+            AsyncMock(return_value={"states": states(14), "cp": cp_after}),
+        ),
+    ):
+        entry = await setup(hass)
+        number = entity_id(hass, entry, "cp_setpoint")
+        log_sensor = entity_id(hass, entry, "last_operation")
+        assert hass.states.get(log_sensor).state == "unavailable"  # nothing logged yet
+        await hass.services.async_call(
+            "number", "set_value", {"entity_id": number, "value": 2.6}, blocking=True
+        )
+        await hass.async_block_till_done()
+        assert setter.await_count == 1
+        assert setter.await_args.kwargs["new_pa"] == pytest.approx(2.6 * 9804.0)
+        assert not entry.runtime_data.controls.locked
+        entry_log = entry.runtime_data.controls.last_entry
+        assert entry_log["kind"] == "setpoint"
+        assert entry_log["success"] is True
+        assert entry_log["old_cp_setpoint_pa"] == 30000.0
+        assert entry_log["new_cp_setpoint_pa"] == pytest.approx(2.6 * 9804.0)
+        logged = hass.states.get(log_sensor)
+        assert logged.state != "unavailable"
+        assert logged.attributes["kind"] == "setpoint"
+        assert logged.attributes["success"] is True
+        assert logged.attributes["control_locked"] is False
+        assert "states_before" not in logged.attributes
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_constant_pressure_switch_is_guarded_in_real_ha(hass):
+    high = snapshot() | {"cp_setpoint_pa": 44117.6}
+    with (
+        patch(
+            f"{PREFIX}.alpha3_live.Alpha3Coordinator._async_update_data",
+            AsyncMock(return_value=high),
+        ),
+        patch(f"{PREFIX}.alpha3_controls.run_mode_step") as setter,
+    ):
+        entry = await setup(hass)
+        with pytest.raises(HomeAssistantError):
+            await hass.services.async_call(
+                "select",
+                "select_option",
+                {
+                    "entity_id": entity_id(hass, entry, "control_mode"),
+                    "option": "constant_pressure",
+                },
+                blocking=True,
+            )
+        assert setter.call_count == 0
+        assert not entry.runtime_data.controls.locked
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_fault_sensors_show_counts_and_raw_codes(hass):
+    with patch(
+        f"{PREFIX}.alpha3_live.Alpha3Coordinator._async_update_data",
+        AsyncMock(return_value=snapshot()),
+    ):
+        entry = await setup(hass, controls=None)
+        alarms = hass.states.get(entity_id(hass, entry, "alarm_count"))
+        assert alarms.state == "0"
+        assert alarms.attributes["codes"] == []
+        warnings = hass.states.get(entity_id(hass, entry, "warning_count"))
+        assert warnings.state == "1"
+        assert warnings.attributes["codes"] == [7]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_extra_statistics_are_registered_but_disabled_by_default(hass):
+    with patch(
+        f"{PREFIX}.alpha3_live.Alpha3Coordinator._async_update_data",
+        AsyncMock(return_value=snapshot()),
+    ):
+        entry = await setup(hass, controls=None)
+        registry = er.async_get(hass)
+        for key in (
+            "starts_last_hour",
+            "starts_last_24h",
+            "running_time_24h_s",
+            "last_cycle_s",
+            "power_ups",
+            "power_on_time_s",
+        ):
+            reg = registry.async_get(entity_id(hass, entry, key))
+            assert reg.disabled_by is not None
+            assert hass.states.get(reg.entity_id) is None
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_external_change_is_logged_fires_an_event_and_updates_the_sensor(hass):
+    events = []
+    hass.bus.async_listen("grundfos_ble_external_change", lambda event: events.append(event.data))
+    with patch(
+        f"{PREFIX}.alpha3_live.Alpha3Coordinator._async_update_data",
+        AsyncMock(return_value=snapshot()),
+    ):
+        entry = await setup(hass)
+        controls = entry.runtime_data.controls
+        await controls.async_observe(snapshot(14))
+        await controls.async_observe(snapshot(15))
+        entry.runtime_data.async_update_listeners()
+        await hass.async_block_till_done()
+        assert len(events) == 1
+        assert events[0]["changes"]["control_mode_code"] == [14, 15]
+        assert controls.last_entry["kind"] == "external"
+        logged = hass.states.get(entity_id(hass, entry, "last_operation"))
+        assert logged.state != "unavailable"
+        assert logged.attributes["kind"] == "external"
+        assert logged.attributes["changes"]["control_mode_code"] == [14, 15]
         assert await hass.config_entries.async_unload(entry.entry_id)

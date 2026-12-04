@@ -68,7 +68,7 @@
         "data_description": {
           "scan_interval": "Each reading opens a short Bluetooth connection, usually a few seconds long. While Home Assistant is connected the Grundfos GO app cannot connect.",
           "alpha3_live": "Only for the locally verified ALPHA3 Model B and firmware. Uses the existing bond; no pump settings are written. Disconnect GO Remote. The interval above applies to other pump profiles.",
-          "alpha3_controls": "Allows explicit changes between the AUTOADAPT modes radiator (13), underfloor (14) and combined (15); changes between 13 and 15 go via underfloor. Requires ALPHA3 sensors. No automatic changes. A failed operation stays locked across restart; check the pump and use the read-only acknowledgement button.",
+          "alpha3_controls": "Allows explicit changes between the AUTOADAPT modes radiator (13), underfloor (14) and combined (15) and, experimentally, constant pressure with its own stored setpoint; every other change goes via underfloor. Requires ALPHA3 sensors. No automatic changes. A failed operation stays locked across restart; check the pump and use the read-only acknowledgement button.",
           "alpha3_probe": "Adds a diagnostic button that reads a fixed list of candidate objects once per press (GET only, nothing is written). Requires ALPHA3 sensors. Raw replies are kept in the integration diagnostics for development."
         }
       }
@@ -346,10 +346,16 @@
       "alpha3_mode": {
         "name": "Control mode",
         "state": {
+          "constant_pressure": "Constant pressure",
           "radiator_autoadapt": "Radiator AUTOADAPT",
           "underfloor_autoadapt": "Underfloor AUTOADAPT",
           "combined_autoadapt": "Radiator and underfloor AUTOADAPT"
         }
+      }
+    },
+    "number": {
+      "alpha3_cp_setpoint": {
+        "name": "Constant pressure setpoint"
       }
     },
     "button": {

@@ -83,7 +83,7 @@ class WriteTests(unittest.TestCase):
         packet = write.build_mode_request(raw, 14, 15)
         self.assertEqual(packet.apdu.op, Operation.SET)
         self.assertEqual(packet.apdu.data.hex(), "56000a012f0100000700060f7fffffff")
-        for old, new in ((14, 0), (15, 13), (14, 14)):
+        for old, new in ((14, 7), (15, 13), (14, 14)):
             with self.assertRaises(write.TestRefused):
                 write.build_mode_request(raw, old, new)
         with self.assertRaises(write.TestRefused):
