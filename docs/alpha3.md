@@ -45,9 +45,23 @@ collection flow (see [new-pump.md](new-pump.md)) and open an issue.
 | Last measurement | `alpha3_live` | Time of the last complete reading. |
 | Energy, operating time, number of starts | `alpha3_live` | Lifetime counters (objects 87/1, 93/1). Compared by the owner with GO Remote: they matched. |
 | Control mode code, operation mode code, control source code | `alpha3_live` | Raw codes of objects 86/6, 86/8, 86/10. Source code 1 has been observed; its meaning is not documented here. |
-| Control mode (select) | `alpha3_controls` | `radiator_autoadapt` (13), `underfloor_autoadapt` (14), `combined_autoadapt` (15). |
+| Control mode (select) | `alpha3_controls` | `radiator_autoadapt` (13), `underfloor_autoadapt` (14), `combined_autoadapt` (15) and `constant_pressure` (0, hardware-verified on 2026-12-04, see below). |
+| Constant pressure setpoint (number, m) | `alpha3_controls` | The stored setpoint of object 86/16, limited to the limits this pump reports (86/15). Writing it in mode 14 changes nothing visible; it applies after a switch to constant pressure. |
+| Effective setpoint slot 86/8 (sensor, Pa) | `alpha3_live` | Diagnostic. The setpoint slot of the state object, not the estimated head. |
+| Active alarms, active warnings (sensors) | `alpha3_live` | Counts from objects 88/0 and 88/11; the raw codes are an attribute. The pump has only ever answered "no code"; codes are not translated into text because the ALPHA3 code table is unverified. |
+| Starts in the last hour/24 h, running time of the last 24 h, duration of the last run, power-ups, power-on time (sensors, disabled by default) | `alpha3_live` | Further fields of object 93/1 (ALPHA2 GO layout), plausible against this pump's answer but not shown in GO Remote, so not compared. |
+| Last control operation (sensor) | `alpha3_controls` | Time and summary of the last change; the persistent log keeps the state before and after each change. |
 | Check pump state and acknowledge control lock (button) | `alpha3_controls` | Reads the pump and clears a control lock if the state is normal. Available only while locked. Never writes. |
 | Read candidate objects (button) | `alpha3_probe` | One read-only session per press; raw replies appear in the diagnostics. |
+
+## Changes made outside Home Assistant
+
+With `alpha3_controls` every poll is compared with the previous one. If the control mode, the
+operation mode, the control source or the constant pressure setpoint changed without an operation of
+this integration (for example in Grundfos GO Remote), a log entry `external` records the old and new
+values and the time window, and the event `grundfos_ble_external_change` is fired. A change while Home
+Assistant was not running is found at the next start, with a long window. The first poll after a
+verified or failed operation only sets a new baseline. This is observation only, nothing is written.
 
 ## How writing is kept small
 
@@ -77,8 +91,10 @@ Hardware tests (owner's pump, over the normal select entity):
 | 2026-12-03 | 14 → 15 → 14, supervised, before the select entity existed | acknowledged, confirmed over a second connection |
 | 2026-12-04 | 14 → 15 → 14 through the select entity | acknowledged, confirmed over a second connection |
 | 2026-12-04 | 14 → 13 → 14 through the select entity | acknowledged, confirmed over a second connection |
+| 2026-12-04 | 14 → constant pressure (0) at a stored setpoint of 2.0 m through the select entity | acknowledged, confirmed over a second connection; effective setpoint slot 19 607.84 Pa, estimated head 1.96 m, power 19.9 → 11.9 W |
+| 2026-12-04 | constant pressure setpoint 4.5 m → 2.9 m in mode 14 through the number entity | acknowledged, confirmed over a second connection; only the four setpoint bytes of 86/16 changed, mode and limits unchanged |
 
-Not tested: how the pump behaves over days in mode 13, any other mode, any other firmware, and
+Not tested: how the pump behaves in constant pressure over days, the return to AUTOADAPT from mode 0 over several days, how the pump behaves over days in mode 13, any other mode, any other firmware, and
 what happens when GO Remote changes the mode while Home Assistant is connected.
 
 ## What the probe found

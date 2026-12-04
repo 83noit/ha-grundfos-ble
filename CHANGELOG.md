@@ -22,6 +22,16 @@ Bluetooth software 99365068V03.00.06.00001. Any other identity or firmware is re
   retried. Changes between 13 and 15 go via 14.
 - Opt-in `alpha3_probe`: a diagnostic button that reads a fixed list of candidate objects once
   per press (GET only) and keeps the raw replies in the integration diagnostics.
+- A number entity for the stored constant pressure setpoint (metres, limits read from the pump), one
+  SET of object 86/16 that changes only the setpoint bytes, and a `constant_pressure` mode that has been
+  verified on the pump for 14 → 0 (2026-12-04). Switching to it is refused when the stored setpoint
+  is more than 0.3 m above the head the pump currently holds.
+- A persistent operation log (state before and after every change) and a "last control operation" sensor.
+- A diagnostic sensor for the effective setpoint slot of object 86/8.
+- Sensors for active alarms and warnings (raw codes as attribute), and further statistics of object 93/1,
+  disabled by default.
+- Changes of mode, operation mode, control source or constant pressure setpoint made outside Home
+  Assistant are logged as `external` and fire the event `grundfos_ble_external_change`.
 - English and German texts for the new entities and options.
 
 ## [0.4.0] - 2026-12-02
