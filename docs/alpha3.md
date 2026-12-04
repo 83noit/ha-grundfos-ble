@@ -45,7 +45,7 @@ collection flow (see [new-pump.md](new-pump.md)) and open an issue.
 | Last measurement | `alpha3_live` | Time of the last complete reading. |
 | Energy, operating time, number of starts | `alpha3_live` | Lifetime counters (objects 87/1, 93/1). Compared by the owner with GO Remote: they matched. |
 | Control mode code, operation mode code, control source code | `alpha3_live` | Raw codes of objects 86/6, 86/8, 86/10. Source code 1 has been observed; its meaning is not documented here. |
-| Control mode (select) | `alpha3_controls` | `radiator_autoadapt` (13), `underfloor_autoadapt` (14), `combined_autoadapt` (15) and `constant_pressure` (0, hardware-verified on 2026-12-04, see below). |
+| Control mode (select) | `alpha3_controls` | `radiator_autoadapt` (13), `underfloor_autoadapt` (14), `combined_autoadapt` (15), `constant_pressure` (0), `proportional_pressure` (1) and `constant_curve` (2, the app's "Konstantkennlinie"); modes 0, 1 and 2 were each verified once on 2026-12-04, see below. Changes are only offered between 0 or 14 and each of 1 and 2. |
 | Constant pressure setpoint (number, m) | `alpha3_controls` | The stored setpoint of object 86/16, limited to the limits this pump reports (86/15). Writing it in mode 14 changes nothing visible; it applies after a switch to constant pressure. |
 | Effective setpoint slot 86/8 (sensor, Pa) | `alpha3_live` | Diagnostic. The setpoint slot of the state object, not the estimated head. |
 | Active alarms, active warnings (sensors) | `alpha3_live` | Counts from objects 88/0 and 88/11; the raw codes are an attribute. The pump has only ever answered "no code"; codes are not translated into text because the ALPHA3 code table is unverified. |
@@ -92,9 +92,11 @@ Hardware tests (owner's pump, over the normal select entity):
 | 2026-12-04 | 14 → 15 → 14 through the select entity | acknowledged, confirmed over a second connection |
 | 2026-12-04 | 14 → 13 → 14 through the select entity | acknowledged, confirmed over a second connection |
 | 2026-12-04 | 14 → constant pressure (0) at a stored setpoint of 2.0 m through the select entity | acknowledged, confirmed over a second connection; effective setpoint slot 19 607.84 Pa, estimated head 1.96 m, power 19.9 → 11.9 W |
+| 2026-12-04 | constant pressure → proportional pressure (1) → constant pressure through the select entity | acknowledged and confirmed both ways, about 55 s in mode 1 |
+| 2026-12-04 | constant pressure → constant curve (2) | the pump took the mode (confirmed by a later poll and the acknowledgement button), but the check directly after the SET came too early and locked the control; fixed afterwards by re-reading up to three times (GET only); return via mode 14 because the step-up guard compared pascal with rpm, also fixed. Neither fix has been re-tested on the pump |
 | 2026-12-04 | constant pressure setpoint 4.5 m → 2.9 m in mode 14 through the number entity | acknowledged, confirmed over a second connection; only the four setpoint bytes of 86/16 changed, mode and limits unchanged |
 
-Not tested: how the pump behaves in constant pressure over days, the return to AUTOADAPT from mode 0 over several days, how the pump behaves over days in mode 13, any other mode, any other firmware, and
+In the constant curve the setpoint slot of object 86/8 is a speed in rpm (3800 observed), not a pressure; the "effective setpoint" sensor therefore shows nothing in that mode. Not tested: the two fixes above on the pump, how the pump behaves in constant pressure over days, the return to AUTOADAPT from mode 0 over several days, how the pump behaves over days in mode 13, any other mode, any other firmware, and
 what happens when GO Remote changes the mode while Home Assistant is connected.
 
 ## What the probe found
