@@ -1,0 +1,154 @@
+{
+ "time": "2026-12-04T08:17:17+00:00",
+ "ok": true,
+ "results": {
+  "limits_constant_curve": {
+   "ref": "86/13",
+   "outcome": "ok",
+   "type": 301,
+   "version": 1,
+   "size": 28,
+   "data_hex": "456d800044ed800045a5a000c5a5a0003f8000003f8000003f800000"
+  },
+  "limits_constant_pressure": {
+   "ref": "86/15",
+   "outcome": "ok",
+   "type": 301,
+   "version": 1,
+   "size": 28,
+   "data_hex": "46e5c8004665c800472c5600461930003dcccccd3f7333333f800000"
+  },
+  "limits_proportional_pressure": {
+   "ref": "86/17",
+   "outcome": "ok",
+   "type": 301,
+   "version": 1,
+   "size": 28,
+   "data_hex": "46e5c80046993000472c5600461930003dcccccd3f7333333f800000"
+  },
+  "limits_autoadapt_radiator": {
+   "ref": "86/19",
+   "outcome": "ok",
+   "type": 301,
+   "version": 1,
+   "size": 28,
+   "data_hex": "46e5c80046993000472c5600461930003dcccccd3f7333333f800000"
+  },
+  "limits_autoadapt_underfloor": {
+   "ref": "86/21",
+   "outcome": "ok",
+   "type": 301,
+   "version": 1,
+   "size": 28,
+   "data_hex": "46e5c8004665c800472c5600461930003dcccccd3f7333333f800000"
+  },
+  "setpoint_constant_curve": {
+   "ref": "86/14",
+   "outcome": "ok",
+   "type": 302,
+   "version": 1,
+   "size": 18,
+   "data_hex": "00ff456d80003f8000003f8000003f800000"
+  },
+  "setpoint_constant_pressure": {
+   "ref": "86/16",
+   "outcome": "ok",
+   "type": 302,
+   "version": 1,
+   "size": 18,
+   "data_hex": "0004472c55a63f0000004100000000000000"
+  },
+  "setpoint_proportional_pressure": {
+   "ref": "86/18",
+   "outcome": "ok",
+   "type": 302,
+   "version": 1,
+   "size": 18,
+   "data_hex": "000446e5c8003f0000004100000000000000"
+  },
+  "autonight": {
+   "ref": "90/8",
+   "outcome": "ok",
+   "type": 333,
+   "version": 1,
+   "size": 1,
+   "data_hex": "00"
+  },
+  "pp_curve": {
+   "ref": "90/4",
+   "outcome": "ok",
+   "type": 286,
+   "version": 1,
+   "size": 25,
+   "data_hex": "003f000000000000003aa137f4b2ea81562a2c433f3f800000"
+  },
+  "panel_setting": {
+   "ref": "86/350",
+   "outcome": "object_status",
+   "status": 4,
+   "data_hex": ""
+  },
+  "alarms": {
+   "ref": "88/0",
+   "outcome": "ok",
+   "type": 233,
+   "version": 1,
+   "size": 2,
+   "data_hex": "0000"
+  },
+  "warnings": {
+   "ref": "88/11",
+   "outcome": "ok",
+   "type": 233,
+   "version": 1,
+   "size": 2,
+   "data_hex": "0000"
+  },
+  "energy": {
+   "ref": "87/1",
+   "outcome": "ok",
+   "type": 232,
+   "version": 1,
+   "size": 26,
+   "data_hex": "41a34fc5a5585180419fd1800001419fd18041a34fc5a5585180"
+  },
+  "statistics": {
+   "ref": "93/1",
+   "outcome": "ok",
+   "type": 248,
+   "version": 2,
+   "size": 28,
+   "data_hex": "00000122000000010072e9350001349a0001349a000001230072e9fa"
+  },
+  "temperatures": {
+   "ref": "93/300",
+   "outcome": "object_status",
+   "status": 4,
+   "data_hex": ""
+  },
+  "flow_limit_max": {
+   "ref": "86/600",
+   "outcome": "object_status",
+   "status": 4,
+   "data_hex": ""
+  },
+  "flow_limit_min": {
+   "ref": "86/601",
+   "outcome": "object_status",
+   "status": 4,
+   "data_hex": ""
+  },
+  "flow_limit_max_range": {
+   "ref": "86/620",
+   "outcome": "object_status",
+   "status": 4,
+   "data_hex": ""
+  },
+  "flow_limit_min_range": {
+   "ref": "86/621",
+   "outcome": "object_status",
+   "status": 4,
+   "data_hex": ""
+  }
+ }
+}
