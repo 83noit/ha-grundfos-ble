@@ -6,6 +6,24 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+Experimental ALPHA3 Model B extension (this fork only; see [docs/alpha3.md](docs/alpha3.md)).
+Verified on one pump: product 99371929, application software 99365052V01.00.06.00429,
+Bluetooth software 99365068V03.00.06.00001. Any other identity or firmware is refused.
+
+### Added
+
+- ALPHA3 sensors every 60 s over the existing bond: estimated flow and head, power, speed,
+  voltage, current, time of the last complete reading, lifetime energy, operating time, number
+  of starts, and the raw control mode, operation mode and control source codes.
+- Opt-in `alpha3_controls`: a select entity for the AUTOADAPT modes radiator (13), underfloor
+  (14) and combined (15). One SET of object 86/10 per change, acknowledged and read back
+  over a second connection. A failed or unclear change locks the control, also across
+  restarts, until the read-only "check pump state" button has verified the pump. Nothing is
+  retried. Changes between 13 and 15 go via 14.
+- Opt-in `alpha3_probe`: a diagnostic button that reads a fixed list of candidate objects once
+  per press (GET only) and keeps the raw replies in the integration diagnostics.
+- English and German texts for the new entities and options.
+
 ## [0.4.0] - 2026-12-02
 
 ALPHA HWR pumps on older pump software show their readings again; they answer the motor state

@@ -1,19 +1,27 @@
 # Grundfos Bluetooth for Home Assistant
 
-[![CI](https://github.com/83noit/ha-grundfos-ble/actions/workflows/ci.yml/badge.svg)](https://github.com/83noit/ha-grundfos-ble/actions/workflows/ci.yml)
-[![HACS](https://github.com/83noit/ha-grundfos-ble/actions/workflows/hacs.yml/badge.svg)](https://github.com/83noit/ha-grundfos-ble/actions/workflows/hacs.yml)
-[![Hassfest](https://github.com/83noit/ha-grundfos-ble/actions/workflows/hassfest.yml/badge.svg)](https://github.com/83noit/ha-grundfos-ble/actions/workflows/hassfest.yml)
-[![Release](https://img.shields.io/github/v/release/83noit/ha-grundfos-ble?sort=semver)](https://github.com/83noit/ha-grundfos-ble/releases)
-[![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/default)
-[![License: MIT](https://img.shields.io/github/license/83noit/ha-grundfos-ble)](LICENSE)
+[![CI](https://github.com/prapse/ha-grundfos-ble/actions/workflows/ci.yml/badge.svg)](https://github.com/prapse/ha-grundfos-ble/actions/workflows/ci.yml)
+[![HACS](https://github.com/prapse/ha-grundfos-ble/actions/workflows/hacs.yml/badge.svg)](https://github.com/prapse/ha-grundfos-ble/actions/workflows/hacs.yml)
+[![Hassfest](https://github.com/prapse/ha-grundfos-ble/actions/workflows/hassfest.yml/badge.svg)](https://github.com/prapse/ha-grundfos-ble/actions/workflows/hassfest.yml)
+[![Release](https://img.shields.io/github/v/release/prapse/ha-grundfos-ble?sort=semver)](https://github.com/prapse/ha-grundfos-ble/releases)
+[![License: MIT](https://img.shields.io/github/license/prapse/ha-grundfos-ble)](LICENSE)
+
+> **This is an experimental fork** of [83noit/ha-grundfos-ble](https://github.com/83noit/ha-grundfos-ble).
+> Besides the upstream read-only support it adds an **opt-in, experimental ALPHA3 Model B
+> extension**: extra sensors, a diagnostic button and, only if you switch it on, a control
+> mode selector that **writes to the pump**. It is verified on exactly one pump and
+> firmware and refuses everything else. Read [docs/alpha3.md](docs/alpha3.md) before
+> enabling it. Without those options the integration behaves like upstream.
 
 Watch a **Grundfos ALPHA2 GO** or **ALPHA HWR** circulator pump from Home Assistant, over
 Bluetooth LE. Local, no cloud, no account. It talks to the pump directly, in the pump's own
 language (GENIbus).
 
 You get sensors for flow, head, power, speed, voltage, temperatures, control mode, setpoint,
-alarms and warnings. It only reads: it never changes anything on the pump, and the
-`grundfos-ble` version it uses refuses every write anyway.
+alarms and warnings. For the ALPHA2 GO and ALPHA HWR it only reads: it never changes
+anything on the pump, and the `grundfos-ble` version it uses refuses every write anyway. The
+only writes in this fork are the opt-in ALPHA3 Model B mode selector described in
+[docs/alpha3.md](docs/alpha3.md).
 
 It's built on the [grundfos-ble](https://github.com/83noit/grundfos-ble) library, which
 [credits](https://github.com/83noit/grundfos-ble#acknowledgements) the projects it learned
@@ -25,7 +33,8 @@ This project has nothing to do with Grundfos.
 ## What you need
 
 - A Grundfos ALPHA2 GO, or an ALPHA HWR (for example an ALPHA 15-58F). Other Grundfos Bluetooth
-  pumps, like the ALPHA3 and SCALA1, talk the same way but aren't supported yet. You can still
+  pumps, like SCALA1, talk the same way but aren't supported yet; one exact ALPHA3 Model B
+  firmware is supported experimentally in this fork (see [docs/alpha3.md](docs/alpha3.md)). You can still
   add one from *Add integration*, for data collection: it pairs once, records what the pump
   answers and creates no sensors. Download its diagnostics and attach them to a request so
   support can be added: see [Asking for a new pump](docs/new-pump.md). Automatic discovery stays
