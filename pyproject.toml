@@ -40,6 +40,8 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D", "ANN", "SLF001", "ARG001", "PT011"]
+# The ALPHA3 protocol tests are unittest-style and load component source with test doubles.
+"tests/alpha3/**" = ["PT009", "PT027", "ARG005", "N814", "N818", "SIM117", "S102"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "pep257"

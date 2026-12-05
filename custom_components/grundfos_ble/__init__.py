@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import logging
+from typing import cast
 
 from bleak_retry_connector import close_stale_connections_by_address
 from homeassistant.components import bluetooth
 from homeassistant.const import CONF_ADDRESS, Platform
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
 from grundfos_ble import profile_for
 
+from .alpha3_app import async_prepare_app
+from .alpha3_live import Alpha3ConfigEntry, Alpha3Coordinator, live_enabled
 from .const import (
     CONF_COLLECT_ONLY,
     CONF_FAMILY,
@@ -38,6 +42,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: GrundfosConfigEntry) -> 
     stay unavailable until then (quality scale: test-before-setup, temporary unavailability).
     """
     if entry.data.get(CONF_COLLECT_ONLY):
+        entry.async_on_unload(entry.add_update_listener(_async_alpha3_options_updated))
+        if entry.options.get("alpha3_live", False):
+            if not live_enabled(entry):
+                raise ConfigEntryError("ALPHA3 live identity/firmware does not match")
+            # The same entry object; its runtime_data holds the ALPHA3 coordinator here.
+            alpha3_entry = cast("Alpha3ConfigEntry", entry)
+            alpha3_coordinator = Alpha3Coordinator(hass, entry)
+            alpha3_entry.runtime_data = alpha3_coordinator
+            entry.async_on_unload(alpha3_coordinator.async_stop)
+            await async_prepare_app(hass, entry, alpha3_coordinator)
+            await alpha3_coordinator.async_config_entry_first_refresh()
+            ir.async_delete_issue(hass, DOMAIN, _collect_issue_id(entry))
+            await hass.config_entries.async_forward_entry_setups(
+                entry, alpha3_coordinator.platforms
+            )
+            return True
         _async_raise_collect_issue(hass, entry)
         return True
     # A link left open by an earlier run (a restart mid-poll on a local adapter) would hold the
@@ -53,6 +73,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: GrundfosConfigEntry) -> 
 
 async def async_unload_entry(hass: HomeAssistant, entry: GrundfosConfigEntry) -> bool:
     """Unload a config entry; a poll still running is cancelled, so it cannot outlive it."""
+    alpha3_coordinator = getattr(entry, "runtime_data", None)
+    if isinstance(alpha3_coordinator, Alpha3Coordinator):
+        unloaded = await hass.config_entries.async_unload_platforms(
+            entry, alpha3_coordinator.platforms
+        )
+        if unloaded:
+            await alpha3_coordinator.async_stop()
+        return unloaded
     if not isinstance(getattr(entry, "runtime_data", None), GrundfosCoordinator):
         # Set up for data collection; the data may already say otherwise after a fix.
         ir.async_delete_issue(hass, DOMAIN, _collect_issue_id(entry))
@@ -110,3 +138,8 @@ def _async_raise_collect_issue(hass: HomeAssistant, entry: GrundfosConfigEntry) 
         translation_key=ISSUE_NOW_SUPPORTED if supported else ISSUE_COLLECT_ONLY,
         translation_placeholders={"name": entry.title, "family": str(family), "type": str(type_)},
     )
+
+
+async def _async_alpha3_options_updated(hass: HomeAssistant, entry: GrundfosConfigEntry) -> None:
+    """Apply local ALPHA3 opt-in/opt-out by reloading this entry only."""
+    await hass.config_entries.async_reload(entry.entry_id)
