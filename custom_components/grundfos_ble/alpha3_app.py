@@ -41,7 +41,12 @@ async def async_prepare_app(
         controls = Alpha3Controls(hass, entry, coordinator)
         await controls.async_initialize()
         coordinator.controls = controls
-        coordinator.platforms += [Platform.SELECT, Platform.BUTTON, Platform.NUMBER]
+        coordinator.platforms += [
+            Platform.SELECT,
+            Platform.BUTTON,
+            Platform.NUMBER,
+            Platform.SWITCH,
+        ]
     if entry.options.get("alpha3_probe", False):
         # Read-only diagnostics: independent of the write opt-in.
         prober = Alpha3Prober(hass, entry, coordinator)

@@ -127,7 +127,7 @@ async def test_opt_in_registers_effective_mode_and_ack_button(hass):
         AsyncMock(return_value=snapshot()),
     ):
         entry = await setup(hass)
-        assert len(entry_entities(hass, entry)) == 27
+        assert len(entry_entities(hass, entry)) == 28
         selector = entity_id(hass, entry, "control_mode")
         button = entity_id(hass, entry, "acknowledge")
         assert hass.states.get(selector).state == "underfloor_autoadapt"
@@ -360,7 +360,7 @@ async def test_probe_and_controls_buttons_coexist(hass):
         AsyncMock(return_value=snapshot()),
     ):
         entry = await setup_probe(hass, controls=True)
-        assert len(entry_entities(hass, entry)) == 28
+        assert len(entry_entities(hass, entry)) == 29
         entity_id(hass, entry, "probe")
         entity_id(hass, entry, "acknowledge")
         assert await hass.config_entries.async_unload(entry.entry_id)
@@ -667,4 +667,40 @@ async def test_night_setback_sensor_shows_the_pump_status(hass):
         night = hass.states.get(entity_id(hass, entry, "autonight"))
         assert night.state == "off"
         assert night.attributes["options"] == ["off", "on"]
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_night_setback_switch_writes_once_and_shows_the_read_back(hass):
+    pump = {"autonight": "off"}
+
+    async def poll(self):
+        return snapshot() | {"autonight": pump["autonight"]}
+
+    async def write(*args, **kwargs):
+        pump["autonight"] = "on"
+        kwargs["diagnostic"].update(set_attempted=True, ack_confirmed=True, ack_status=0)
+        return {"mode": 14, "old": "off", "new": "on"}
+
+    with (
+        patch(f"{PREFIX}.alpha3_live.Alpha3Coordinator._async_update_data", poll),
+        patch(f"{PREFIX}.alpha3_controls.Alpha3Controls._transport", return_value=object()),
+        patch(f"{PREFIX}.alpha3_controls.run_autonight_step", side_effect=write) as setter,
+        patch(
+            f"{PREFIX}.alpha3_controls.verify_autonight_after_disconnect",
+            AsyncMock(return_value={"states": states(14), "autonight": "on"}),
+        ),
+    ):
+        entry = await setup(hass)
+        switch = entity_id(hass, entry, "night_setback")
+        assert hass.states.get(switch).state == "off"
+        await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
+        await hass.async_block_till_done()
+        assert setter.await_count == 1
+        assert setter.await_args.kwargs["enabled"] is True
+        assert hass.states.get(switch).state == "on"
+        log = entry.runtime_data.controls.last_entry
+        assert log["kind"] == "autonight"
+        assert log["old_autonight"] == "off"
+        assert log["success"] is True
+        assert not entry.runtime_data.controls.locked
         assert await hass.config_entries.async_unload(entry.entry_id)

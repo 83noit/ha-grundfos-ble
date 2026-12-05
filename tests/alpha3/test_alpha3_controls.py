@@ -41,6 +41,8 @@ def load_controller(store, log_store=None):
         "SETPOINT_MODES": (14, 0),
         "flat_cp": lambda cp: cp,
         "run_setpoint_step": AsyncMock(),
+        "run_autonight_step": AsyncMock(),
+        "verify_autonight_after_disconnect": AsyncMock(),
         "verify_setpoint_after_disconnect": AsyncMock(),
         "HomeAssistantError": RuntimeError,
         "BleTransport": Mock(),
@@ -496,6 +498,95 @@ class ConstantCurveReturnTests(ControlCase):
         }
         with self.assertRaises(RuntimeError):
             await self.controller.async_select("constant_pressure")
+
+
+class NightSetbackTests(ControlCase):
+    DATA = {  # noqa: RUF012 - read-only test fixture
+        "control_mode_code": 14,
+        "states": states(14),
+        "autonight": "off",
+        "cp_setpoint_pa": 18627.45,
+    }
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.coordinator.data = dict(self.DATA)
+
+        async def write(*args, **kwargs):
+            self.assertEqual(self.store.saved, {"locked": True})
+            self.assertEqual(self.log_store.saved["entries"][-1]["kind"], "autonight")
+            kwargs["diagnostic"].update(set_attempted=True, ack_confirmed=True, ack_status=0)
+            return {"mode": 14, "old": "off", "new": "on"}
+
+        self.ns["run_autonight_step"].side_effect = write
+        self.ns["verify_autonight_after_disconnect"].return_value = {
+            "states": states(14),
+            "autonight": "on",
+        }
+
+    async def test_switching_on_is_logged_with_the_old_value_then_unlocked(self):
+        await self.controller.async_set_autonight(True)
+        self.assertTrue(self.ns["run_autonight_step"].await_args.kwargs["enabled"])
+        entry = self.log_store.saved["entries"][-1]
+        self.assertEqual(
+            (entry["kind"], entry["old_autonight"], entry["new_autonight"], entry["success"]),
+            ("autonight", "off", "on", True),
+        )
+        self.assertFalse(self.controller.locked)
+        self.assertEqual(self.coordinator.data["autonight"], "on")
+        self.assertEqual(self.coordinator.data["control_mode_code"], 14)
+        json.dumps(self.log_store.saved)
+
+    async def test_own_change_is_not_reported_as_external(self):
+        await self.controller.async_observe(self.DATA | {"operation_mode_code": 0})
+        await self.controller.async_set_autonight(True)
+        await self.controller.async_observe(
+            self.DATA | {"operation_mode_code": 0, "autonight": "on"}
+        )
+        self.assertEqual([e["kind"] for e in self.controller.log], ["autonight"])
+
+    async def test_a_change_made_in_the_app_is_logged_as_external(self):
+        await self.controller.async_observe(dict(self.DATA))
+        await self.controller.async_observe(self.DATA | {"autonight": "on"})
+        self.assertEqual(self.controller.last_entry["kind"], "external")
+        self.assertEqual(self.controller.last_entry["changes"]["autonight"], ["off", "on"])
+
+    async def test_refusals_never_lock_log_or_send(self):
+        cases = {
+            "unknown status": self.DATA | {"autonight": None},
+            "unknown mode": self.DATA | {"control_mode_code": 99},
+        }
+        for name, data in cases.items():
+            with self.subTest(name), self.assertRaises(RuntimeError):
+                self.coordinator.data = data
+                await self.controller.async_set_autonight(True)
+        self.coordinator.data = dict(self.DATA)
+        self.controller.locked = True
+        with self.assertRaises(RuntimeError):
+            await self.controller.async_set_autonight(True)
+        self.controller.locked = False
+        self.coordinator.last_update_success = False
+        with self.assertRaises(RuntimeError):
+            await self.controller.async_set_autonight(True)
+        self.ns["run_autonight_step"].assert_not_awaited()
+        self.assertEqual(self.controller.log, [])
+
+    async def test_same_value_only_refreshes(self):
+        await self.controller.async_set_autonight(False)
+        self.ns["run_autonight_step"].assert_not_awaited()
+        self.coordinator.async_request_refresh.assert_awaited_once()
+
+    async def test_failure_is_logged_stays_locked_and_is_not_retried(self):
+        self.ns["verify_autonight_after_disconnect"].side_effect = TimeoutError
+        with self.assertRaises(RuntimeError):
+            await self.controller.async_set_autonight(True)
+        self.assertTrue(self.controller.locked)
+        entry = self.log_store.saved["entries"][-1]
+        self.assertFalse(entry["success"])
+        self.assertEqual(entry["phase"], "prepare_reconnect")
+        with self.assertRaises(RuntimeError):
+            await self.controller.async_set_autonight(True)
+        self.assertEqual(self.ns["run_autonight_step"].await_count, 1)
 
 
 class ObserveTests(ControlCase):

@@ -22,6 +22,10 @@ from homeassistant.helpers.storage import Store
 
 from grundfos_ble import BleTransport
 
+from .alpha3_autonight import (
+    run_autonight_step,
+    verify_autonight_after_disconnect,
+)
 from .alpha3_live import Alpha3Coordinator
 from .alpha3_modes import (
     CONFIRMATION,
@@ -51,6 +55,7 @@ EXTERNAL_FIELDS = (
     "operation_mode_code",
     "control_source_code",
     "cp_setpoint_pa",
+    "autonight",
 )
 """Polled values whose change without an operation of this integration is logged as external."""
 EXTERNAL_EVENT = "grundfos_ble_external_change"
@@ -142,7 +147,7 @@ class Alpha3Controls:
                 for field in EXTERNAL_FIELDS
                 if current[field] is not None
                 and previous.get(field) is not None
-                and abs(float(current[field]) - float(previous[field])) > 0.5
+                and _differs(previous[field], current[field])
             }
             if not changes:
                 self.seen = current | {
@@ -404,6 +409,85 @@ class Alpha3Controls:
                 ) from None
         await coord.async_request_refresh()
 
+    async def async_set_autonight(self, enabled: bool) -> None:
+        """Write the automatic night setback (on or off), or refuse; never retried."""
+        if self.locked:
+            raise HomeAssistantError("Control locked: inspect the pump, then acknowledge")
+        coord = self.coordinator
+        data = coord.data or {}
+        label = "on" if enabled else "off"
+        mode = data.get("control_mode_code")
+        if not coord.last_update_success or mode not in MODE_OPTIONS:
+            raise HomeAssistantError("No fresh supported pump state")
+        if data.get("autonight") not in ("on", "off"):
+            raise HomeAssistantError("The night setback status is not known")
+        if data["autonight"] == label:
+            await coord.async_request_refresh()  # same value: no write
+            return
+        entry = {
+            "kind": "autonight",
+            "new_autonight": label,
+            "old_autonight": data["autonight"],
+            **self._baseline(data),
+        }
+        diagnostic: dict[str, Any] = {
+            "phase": "prepare",
+            "set_attempted": False,
+            "ack_confirmed": False,
+            "step": "autonight",
+        }
+        self.report = {"success": False, "diagnostic": diagnostic}
+        async with self._exclusive():
+            try:
+                await self._save(True)  # persist BEFORE sending anything
+                await self._log_begin(entry)
+                result = await run_autonight_step(
+                    self._transport(),
+                    expected_source=coord.source,
+                    enabled=enabled,
+                    diagnostic=diagnostic,
+                )
+                diagnostic["phase"] = "prepare_reconnect"
+                result["after_reconnect"] = await verify_autonight_after_disconnect(
+                    self._transport(),
+                    expected_source=coord.source,
+                    mode=result["mode"],
+                    enabled=enabled,
+                    diagnostic=diagnostic,
+                )
+                result["disconnect_verified"] = True
+                diagnostic["phase"] = "complete"
+                await self._save(False)
+                self.report.update(success=True, result=result)
+                after = result["after_reconnect"]
+                new_data = _data_after(
+                    after["states"], result["mode"], {k: data.get(k) for k in _CP_DATA_KEYS}
+                ) | {"autonight": after["autonight"]}
+                self.seen = self._seen_of(new_data)  # our own change is not "external"
+                await self._log_end(entry, success=True, **_outcome(diagnostic, result))
+                coord.async_set_updated_data(new_data)
+            except asyncio.CancelledError:
+                self.report["cancelled"] = True
+                self.seen = None
+                await self._log_end(entry, success=False, cancelled=True, phase=diagnostic["phase"])
+                raise
+            except Exception as err:
+                self.report["error_type"] = type(err).__name__
+                self.seen = None  # state unclear: the next poll only sets a new baseline
+                await self._log_end(
+                    entry,
+                    success=False,
+                    error_type=type(err).__name__,
+                    phase=diagnostic["phase"],
+                    ack_status=diagnostic.get("ack_status"),
+                )
+                raise HomeAssistantError(
+                    f"ALPHA3 stopped at {diagnostic['phase']} "
+                    f"({type(err).__name__}). No retry; "
+                    "inspect the pump and acknowledge."
+                ) from None
+        await coord.async_request_refresh()
+
     async def async_acknowledge(self) -> None:
         """Explicit diagnostic button: verify current state with GETs, then unlock.
 
@@ -470,6 +554,13 @@ _CP_DATA_KEYS = (
     "cp_limit_max_pa",
     "cp_setpoint_pa",
 )
+
+
+def _differs(old: Any, new: Any) -> bool:
+    """Numbers differ by more than half a unit; anything else (the night setback) by value."""
+    if isinstance(old, str) or isinstance(new, str):
+        return bool(old != new)
+    return abs(float(new) - float(old)) > 0.5
 
 
 def _now() -> str:

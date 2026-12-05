@@ -355,6 +355,11 @@
         }
       }
     },
+    "switch": {
+      "alpha3_night_setback": {
+        "name": "Automatic night setback"
+      }
+    },
     "number": {
       "alpha3_cp_setpoint": {
         "name": "Constant pressure setpoint"

@@ -50,6 +50,8 @@ SETTLE_READS = 3
 The pump needed a moment to show the constant curve (mode 2) on 2026-12-04; a later GET
 confirmed it. Only GETs are repeated, never the SET."""
 SETTLE_PAUSE = 2.0
+KNOWN_MODES = frozenset({0, 1, 2, 13, 14, 15})
+"""Control modes this integration knows how to check; writes of other objects need one of them."""
 PRESSURE_MODES = frozenset({0, 1, 13, 14, 15})
 """Modes whose setpoint slot (86/8 float) is a pressure in pascal. In the constant curve
 (mode 2) the slot is a speed in rpm (3800 observed)."""

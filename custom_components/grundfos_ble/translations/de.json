@@ -40,6 +40,11 @@
       "alpha3_cp_setpoint": {
         "name": "Konstantdruck-Sollwert"
       }
+    },
+    "switch": {
+      "alpha3_night_setback": {
+        "name": "Automatische Nachtabsenkung"
+      }
     }
   }
 }
