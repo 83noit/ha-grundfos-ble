@@ -125,6 +125,7 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
                 "include_states": True,
                 "include_counters": True,
                 "include_faults": True,
+                "include_autonight": True,
                 "include_cp": False,
             },
         )

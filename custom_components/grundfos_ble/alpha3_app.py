@@ -54,6 +54,7 @@ async def async_prepare_app(
         "include_states": True,
         "include_counters": True,
         "include_faults": True,
+        "include_autonight": True,
         # Setpoint limits and stored setpoint are read (GET only) when the controls exist.
         "include_cp": coordinator.controls is not None,
     }

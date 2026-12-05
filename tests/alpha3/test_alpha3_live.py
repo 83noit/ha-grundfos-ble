@@ -59,6 +59,7 @@ def load_actual_module():
         ENERGY="energy",
         DURATION="duration",
         PRESSURE="pressure",
+        ENUM="enum",
     )
     namespace = {
         "asyncio": asyncio,

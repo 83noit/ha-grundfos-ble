@@ -214,6 +214,14 @@ SENSORS = (
         suggested_display_precision=0,
     ),
     SensorEntityDescription(
+        key="autonight",
+        name="Automatische Nachtabsenkung",
+        icon="mdi:weather-night",
+        device_class=SensorDeviceClass.ENUM,
+        options=["off", "on"],
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SensorEntityDescription(
         key="energy_kwh",
         name="Energie",
         native_unit_of_measurement="kWh",

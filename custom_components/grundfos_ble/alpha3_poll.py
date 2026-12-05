@@ -9,6 +9,7 @@ from typing import Any
 
 from grundfos_ble import BleTransport, GrundfosPump
 
+from .alpha3_autonight import AUTONIGHT_KEY, autonight_request, decode_autonight_frame
 from .alpha3_capture import (
     READS,
     STATE_REFS,
@@ -33,6 +34,7 @@ async def read_snapshot(
     include_counters: bool = False,
     include_cp: bool = False,
     include_faults: bool = False,
+    include_autonight: bool = False,
 ) -> dict[str, Any]:
     """Connect, verify identity, read two objects and always disconnect.
 
@@ -107,6 +109,14 @@ async def read_snapshot(
                         values.update(decode_fault_frame(fault_spec, reply.raw))
                     except LayoutError:
                         values.update({fault_spec.count_key: None, fault_spec.codes_key: None})
+            if include_autonight:
+                reply = await transport.request(autonight_request(), timeout=10.0)
+                if reply.raw is None:
+                    raise ValueError("missing original night setback frame")
+                try:
+                    values.update(decode_autonight_frame(reply.raw))
+                except LayoutError:
+                    values[AUTONIGHT_KEY] = None
             values["last_success"] = datetime.now(UTC)
             return values
     finally:
