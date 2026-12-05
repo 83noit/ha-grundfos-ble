@@ -6,7 +6,7 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
-Experimental ALPHA3 Model B extension (this fork only; see [docs/alpha3.md](docs/alpha3.md)).
+Experimental ALPHA3 Model B extension (see [docs/alpha3.md](docs/alpha3.md)).
 Verified on one pump: product 99371929, application software 99365052V01.00.06.00429,
 Bluetooth software 99365068V03.00.06.00001. Any other identity or firmware is refused.
 

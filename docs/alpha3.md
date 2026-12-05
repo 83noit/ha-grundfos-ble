@@ -1,8 +1,8 @@
 # Experimental ALPHA3 Model B support
 
-This is an **experimental extension in this fork**. It is not part of upstream, it is verified
+This is an **experimental extension**. It is verified
 on exactly one pump, and one of its options **writes to the pump**. If that is not what you
-want, leave the options off: without them the integration behaves like upstream.
+want, leave the options off: without them the integration only reads, as before.
 
 Nothing here comes from Grundfos. Use it at your own risk.
 
@@ -121,7 +121,7 @@ Object layouts come from the ALPHA2 GO profile of
 [alpha3 component](https://esphome.io/components/sensor/alpha3/), the ALPHA3 binding in
 openHAB and [Seba65439/esphome-grundfos-alpha3](https://github.com/Seba65439/esphome-grundfos-alpha3)
 (MIT). They were used as sources of facts (object references, types, sizes) and checked against
-this pump's answers; the Python in this fork was written separately and no code from those
+this pump's answers; the Python here was written separately and no code from those
 projects was copied. The mode-change sequence deliberately differs from the ESPHome project,
 which also rewrites object 86/6, because that is not needed on this pump.
 

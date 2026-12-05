@@ -12,10 +12,10 @@ hardware. The surest way to get something in is a pull request, and I'm happy to
 
 ## Features
 
-Upstream, the integration reads the pump; it doesn't control it. This fork adds an opt-in,
-experimental ALPHA3 Model B extension with one write: switching between three AUTOADAPT
-control modes (see [docs/alpha3.md](docs/alpha3.md)). Starting and stopping the pump, setpoints
-and other settings are off the table for now. Requests for that are still welcome as ideas for
+The integration reads the pump. The one exception is an opt-in, experimental ALPHA3 Model B
+extension that can change the control mode, the constant pressure setpoint and the automatic
+night setback (see [docs/alpha3.md](docs/alpha3.md)). Starting and stopping the pump and other
+settings are off the table for now. Requests for that are still welcome as ideas for
 later, but nobody's working on them in the meantime.
 
 ## Hardware
