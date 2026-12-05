@@ -27,7 +27,7 @@ Bluetooth software 99365068V03.00.06.00001. Any other identity or firmware is re
   verified on the pump for 14 → 0 (2026-12-04). Switching to it is refused when the stored setpoint
   is more than 0.3 m above the head the pump currently holds.
 - Modes `proportional_pressure` (1) and `constant_curve` (2), each reachable from and back to constant pressure (0) or underfloor AUTOADAPT (14). Verified on the pump on 2026-12-04. The first run of the constant curve exposed two problems (a state check right after the SET that came too early, and a step-up guard comparing pascal with rpm); both are fixed and a second run on the pump confirmed them.
-- A read-only sensor for the automatic night setback (object 90/8).
+- A read-only sensor and, with `alpha3_controls`, a switch for the automatic night setback (object 90/8); the switch writes one byte, reads it back over a second connection and locks on any unclear result. Verified on the pump on 2026-12-05.
 - A persistent operation log (state before and after every change) and a "last control operation" sensor.
 - A diagnostic sensor for the effective setpoint slot of object 86/8.
 - Sensors for active alarms and warnings (raw codes as attribute), and further statistics of object 93/1,
