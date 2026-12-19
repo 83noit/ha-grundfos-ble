@@ -6,13 +6,16 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.5.0b3] - 2026-12-19
+
+Beta: reads the ALPHA3 (family 52, type 1). Needs grundfos-ble 0.7.0b2 and ble-bond 1.2.0.
+
 ### Added
 
 - ALPHA3 pumps (family 52, type 1), in beta: flow, head, power, speed, voltage, current,
   control mode, setpoint, alarms, warnings, AutoNight, statistics and energy. Built from an
   ALPHA3 25-40 180's recording checked against the Grundfos GO app; thanks to the reporters of
   #13. An ALPHA3 added for data collection is offered for conversion by its repair notice.
-  Needs grundfos-ble 0.7.0b2.
 
 ### Changed
 
@@ -308,7 +311,8 @@ Beta, for testing on real hardware before 0.2.0. Needs grundfos-ble 0.2.0.
 - First public release: reads a Grundfos ALPHA2 GO over Bluetooth LE through an ESPHome
   Bluetooth proxy. Read-only.
 
-[Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b2...HEAD
+[Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b3...HEAD
+[0.5.0b3]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b2...v0.5.0b3
 [0.5.0b2]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b1...v0.5.0b2
 [0.5.0b1]: https://github.com/83noit/ha-grundfos-ble/compare/v0.4.0...v0.5.0b1
 [0.4.0]: https://github.com/83noit/ha-grundfos-ble/compare/v0.3.0...v0.4.0
