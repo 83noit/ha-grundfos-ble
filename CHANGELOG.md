@@ -6,6 +6,11 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.5.0b2] - 2026-12-19
+
+Beta, fixing *Reconfigure* for a pump added for data collection, which 0.5.0b1 asked ALPHA3
+owners to use. Needs grundfos-ble 0.7.0b1 and ble-bond 1.2.0, as before.
+
 ### Fixed
 
 - Reconfigure on a pump added for data collection no longer hangs on the pairing screen. It
@@ -287,7 +292,8 @@ Beta, for testing on real hardware before 0.2.0. Needs grundfos-ble 0.2.0.
 - First public release: reads a Grundfos ALPHA2 GO over Bluetooth LE through an ESPHome
   Bluetooth proxy. Read-only.
 
-[Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b1...HEAD
+[Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b2...HEAD
+[0.5.0b2]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b1...v0.5.0b2
 [0.5.0b1]: https://github.com/83noit/ha-grundfos-ble/compare/v0.4.0...v0.5.0b1
 [0.4.0]: https://github.com/83noit/ha-grundfos-ble/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/83noit/ha-grundfos-ble/releases/tag/v0.3.0
