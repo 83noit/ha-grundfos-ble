@@ -1,7 +1,7 @@
 # Asking for a new pump
 
 This integration reads the Grundfos pumps it has a description for. Today that's the **ALPHA2
-GO** and the **ALPHA HWR**. Other Grundfos pumps with Bluetooth talk the same protocol
+GO**, the **ALPHA HWR** and, in beta, the **ALPHA3**. Other Grundfos pumps with Bluetooth talk the same protocol
 (GENIbus), but each model keeps its values in its own places, and a guess could show wrong
 values. So before a model is added, I need a recording of what a real one answers.
 

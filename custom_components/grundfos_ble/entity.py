@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from homeassistant.components.bluetooth.passive_update_coordinator import (
     PassiveBluetoothCoordinatorEntity,
@@ -30,7 +30,12 @@ def supported[D: EntityDescription](
     kept: list[D] = []
     for description in descriptions:
         requires: tuple[str, ...] = getattr(description, "requires", ())
-        if all(coordinator.has(capability) for capability in requires):
+        exists: Callable[[GrundfosCoordinator], bool] | None = getattr(
+            description, "exists_fn", None
+        )
+        if (exists is None or exists(coordinator)) and all(
+            coordinator.has(capability) for capability in requires
+        ):
             kept.append(description)
         elif entity_id := registry.async_get_entity_id(
             platform, DOMAIN, f"{coordinator.address}_{description.key}"

@@ -191,6 +191,8 @@ def supported_entry_data(
     return {
         CONF_CAPTURE: capture,
         CONF_ADDRESS: address,
+        CONF_FAMILY: identity.family,
+        CONF_TYPE: identity.type,
         CONF_MODEL: identity.model or identity.profile.name,
         CONF_SERIAL_NUMBER: identity.serial_number,
         CONF_SOFTWARE_VERSION: identity.software_version,

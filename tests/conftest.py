@@ -39,6 +39,7 @@ SERVICE_DATA_IDLE = bytes.fromhex("03010034060630001234")
 SERVICE_DATA_BUTTON = bytes.fromhex("03010034060630101234")
 SERVICE_DATA_OTHER_PUMP = bytes.fromhex("03010039070630001234")  # SCALA1 family/type
 SERVICE_DATA_ALPHA_HWR = bytes.fromhex("03010034070230001234")  # ALPHA HWR, family 52 type 7
+SERVICE_DATA_ALPHA3 = bytes.fromhex("03010034010030001234")  # ALPHA3, family 52 type 1
 
 
 @pytest.fixture(autouse=True)

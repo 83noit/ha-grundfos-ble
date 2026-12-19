@@ -55,6 +55,8 @@ async def _get_object(spec: ObjectSpec) -> ObjectReply:
 
 def _mock_pump(**overrides: Any) -> MagicMock:
     pump = MagicMock()
+    pump.profile = alpha2go.ALPHA2_GO
+    pump.spec = alpha2go.ALPHA2_GO.objects.__getitem__
     pump.get_object = AsyncMock(side_effect=_get_object)
     pump.read_operation = AsyncMock(
         return_value=OperationState(1, 0, int(ControlMode.CONSTANT_PRESSURE), 24510.0)

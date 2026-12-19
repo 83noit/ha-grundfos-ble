@@ -14,8 +14,10 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.grundfos_ble.const import (
     CONF_CAPABILITIES,
+    CONF_FAMILY,
     CONF_MODEL,
     CONF_PAIRED_SOURCE,
+    CONF_TYPE,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     OPT_SCAN_INTERVAL,
@@ -84,6 +86,8 @@ async def test_bluetooth_discovery_pairs_and_creates_entry(
     assert result["data"][CONF_MODEL] == "ALPHA2 GO XX-75"
     assert result["data"][CONF_CAPABILITIES] == ["alarms", "operation", "warnings"]
     assert result["data"][CONF_PAIRED_SOURCE] == PROXY_SOURCE
+    # Polls pick the pump's profile from these.
+    assert (result["data"][CONF_FAMILY], result["data"][CONF_TYPE]) == (52, 6)
     assert result["result"].unique_id == PUMP_ADDRESS
     paired = next(r.getMessage() for r in caplog.records if "Paired with" in r.getMessage())
     assert paired.startswith("Paired with **:**:**:**:12:34 via **:**:**:**:AA:01 in")

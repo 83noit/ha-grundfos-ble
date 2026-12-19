@@ -6,6 +6,22 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- ALPHA3 pumps (family 52, type 1), in beta: flow, head, power, speed, voltage, current,
+  control mode, setpoint, alarms, warnings, AutoNight, statistics and energy. Built from an
+  ALPHA3 25-40 180's recording checked against the Grundfos GO app; thanks to the reporters of
+  #13. An ALPHA3 added for data collection is offered for conversion by its repair notice.
+  Needs grundfos-ble 0.7.0b2.
+
+### Changed
+
+- Pairing stores the pump's family and type, and polls read the pump with the library's
+  profile for it. Entries paired earlier keep reading as an ALPHA2 GO, which the ALPHA HWR
+  shares.
+- A sensor the pump's profile can never fill is not created: an ALPHA3 gets no electronics
+  temperature sensor.
+
 ## [0.5.0b2] - 2026-12-19
 
 Beta, fixing *Reconfigure* for a pump added for data collection, which 0.5.0b1 asked ALPHA3

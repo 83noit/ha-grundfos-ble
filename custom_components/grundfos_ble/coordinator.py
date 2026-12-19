@@ -60,6 +60,7 @@ from grundfos_ble import (
 from grundfos_ble.pump import decode_measurements
 from grundfos_ble.registry import alpha2go
 from grundfos_ble.registry.alpha2go import StringId
+from grundfos_ble.registry.base import Profile
 
 from .const import (
     ADVERT_STALE_SECONDS,
@@ -74,11 +75,13 @@ from .const import (
     CAP_WARNINGS,
     CONF_BLE_SOFTWARE_VERSION,
     CONF_CAPABILITIES,
+    CONF_FAMILY,
     CONF_MODEL,
     CONF_PAIRED_AT,
     CONF_PAIRED_SOURCE,
     CONF_SERIAL_NUMBER,
     CONF_SOFTWARE_VERSION,
+    CONF_TYPE,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     FAILURES_BEFORE_UNAVAILABLE,
@@ -157,6 +160,11 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         )
         self.data = PumpData()
         self.capabilities: frozenset[str] = frozenset(entry.data.get(CONF_CAPABILITIES, ()))
+        family, type_ = entry.data.get(CONF_FAMILY), entry.data.get(CONF_TYPE)
+        found = None if family is None or type_ is None else alpha2go.profile_for(family, type_)
+        # Entries paired before 0.5.0b3 hold no family and type; all of them are an ALPHA2 GO
+        # or an ALPHA HWR, which read the same objects.
+        self.profile: Profile = found or alpha2go.ALPHA2_GO
         self.advertisement: Advertisement | None = None
         self.rssi: int | None = None
         self.source: str | None = None
@@ -399,7 +407,7 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
                 self.hass, self.address, connectable=True
             ),
         )
-        pump = GrundfosPump(transport)
+        pump = GrundfosPump(transport, self.profile)
         started = time.monotonic()
         try:
             await transport.connect()
@@ -613,7 +621,7 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         """
         parts: dict[str, bytes] = {}
         problems: list[GrundfosError] = []
-        for spec in (alpha2go.PROCESS_VALUES, alpha2go.MOTOR_STATE):
+        for spec in (pump.spec("process_values"), pump.spec("motor_state")):
             try:
                 parts[spec.key] = (await pump.get_object(spec)).data
             except (NotSupported, ObjectVersionError) as err:
@@ -623,7 +631,7 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
             await self._check_software(pump)  # the poll ends here; a new software explains it
             raise problems[0]
         return decode_measurements(
-            parts.get(alpha2go.PROCESS_VALUES.key, b""), parts.get(alpha2go.MOTOR_STATE.key, b"")
+            parts.get("process_values", b""), parts.get("motor_state", b""), pump.profile
         )
 
     def _note_silence(self, key: str) -> None:

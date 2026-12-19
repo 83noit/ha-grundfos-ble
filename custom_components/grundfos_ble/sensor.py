@@ -82,6 +82,9 @@ class GrundfosSensorDescription(SensorEntityDescription):
 
     value_fn: Callable[[GrundfosCoordinator], StateType]
     requires: tuple[str, ...] = ()
+    exists_fn: Callable[[GrundfosCoordinator], bool] | None = None
+    """False when the pump's profile does not read the value at all (an ALPHA3 has no
+    electronics temperature), so the sensor would never have one."""
 
 
 def _m(attr: str) -> Callable[[GrundfosCoordinator], StateType]:
@@ -91,6 +94,12 @@ def _m(attr: str) -> Callable[[GrundfosCoordinator], StateType]:
         return value
 
     return read
+
+
+def _motor_field(coordinator: GrundfosCoordinator, key: str) -> bool:
+    """Return True when the pump's motor-state layout has the field ``key``."""
+    fields = coordinator.profile.objects["motor_state"].fields
+    return any(field.key == key for field in fields)
 
 
 SENSORS: tuple[GrundfosSensorDescription, ...] = (
@@ -192,6 +201,7 @@ SENSORS: tuple[GrundfosSensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=0,
         value_fn=_m("electronics_temperature_c"),
+        exists_fn=lambda c: _motor_field(c, "electronics_temperature_c"),
     ),
     GrundfosSensorDescription(
         key="media_temperature",
