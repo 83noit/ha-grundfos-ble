@@ -6,6 +6,11 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.5.0b4] - 2026-12-19
+
+Beta: the "now supported" repair gets as long to connect as a poll, and logs why it fails.
+Needs grundfos-ble 0.7.0b2 and ble-bond 1.2.0, as 0.5.0b3 did.
+
 ### Fixed
 
 - The repair that converts a data-collection entry once its pump is supported could time out:
@@ -318,7 +323,8 @@ Beta, for testing on real hardware before 0.2.0. Needs grundfos-ble 0.2.0.
 - First public release: reads a Grundfos ALPHA2 GO over Bluetooth LE through an ESPHome
   Bluetooth proxy. Read-only.
 
-[Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b3...HEAD
+[Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b4...HEAD
+[0.5.0b4]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b3...v0.5.0b4
 [0.5.0b3]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b2...v0.5.0b3
 [0.5.0b2]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b1...v0.5.0b2
 [0.5.0b1]: https://github.com/83noit/ha-grundfos-ble/compare/v0.4.0...v0.5.0b1
