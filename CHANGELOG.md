@@ -6,6 +6,11 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Reconfigure on a pump added for data collection no longer hangs on the pairing screen. It
+  failed before waiting for the button, so such a pump could not be recorded again.
+
 ## [0.5.0b1] - 2026-12-19
 
 Beta, so owners of an ALPHA3 (family 52, type 1) can record it fully from Home Assistant for

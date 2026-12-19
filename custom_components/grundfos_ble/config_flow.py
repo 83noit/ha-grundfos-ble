@@ -382,11 +382,14 @@ class GrundfosConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _async_pair(self, address: str) -> PairOutcome:
         """Run the pairing task with polling held off; it reports through the outcome."""
         coordinator: GrundfosCoordinator | None = None
-        if self._entry is not None and self._entry.state is ConfigEntryState.LOADED:
-            coordinator = self._entry.runtime_data
-            coordinator.pause_polling()
-            await coordinator.async_wait_idle()  # a running poll would hold the pump's link
         try:
+            # A data-collection entry loads without a coordinator: there is no polling to hold.
+            if self._entry is not None and self._entry.state is ConfigEntryState.LOADED:
+                runtime = getattr(self._entry, "runtime_data", None)
+                if isinstance(runtime, GrundfosCoordinator):
+                    coordinator = runtime
+                    coordinator.pause_polling()
+                    await coordinator.async_wait_idle()  # a running poll holds the pump's link
             return await self._async_wait_and_pair(address)
         except Exception:
             _LOGGER.exception("Unexpected error while pairing with %s", redact_address(address))

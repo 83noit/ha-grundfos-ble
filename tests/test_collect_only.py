@@ -264,3 +264,38 @@ async def test_the_fix_sends_a_refused_bond_to_reconfigure(
     assert result["type"] == "form"
     assert result["errors"] == {"base": "needs_pairing"}
     assert entry.data[CONF_COLLECT_ONLY] is True
+
+
+async def test_a_loaded_collect_only_entry_can_be_reconfigured(
+    hass: HomeAssistant, proxy: FakeProxyScanner, mock_pairing: dict[str, Any]
+) -> None:
+    """Re-recording an unsupported pump: its entry is loaded but has no coordinator to pause.
+
+    The pairing task once read the missing coordinator, failed at once and left the progress
+    screen spinning (ha-grundfos-ble#13).
+    """
+    identity = mock_pairing["identity"]
+    identity.family, identity.type, identity.profile, identity.model = 52, 1, None, "ALPHA3"
+
+    async def fake_capture(_pump: Any, recorder: Recorder, **_kwargs: Any) -> Capture:
+        recorder.exchanges.append(("identity 2/148-150", REQUEST, REPLY))
+        return Capture(identity, {}, mock_pairing["probe"], tuple(recorder.exchanges))
+
+    entry = _collect_entry(52, 1)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is config_entries.ConfigEntryState.LOADED
+    proxy.inject()
+    await hass.async_block_till_done()
+
+    result = await entry.start_reconfigure_flow(hass)
+    assert result["step_id"] == "reconfigure"
+    with patch(
+        "custom_components.grundfos_ble.config_flow.record_capture", side_effect=fake_capture
+    ):
+        result = await _run_pairing(hass, result["flow_id"])
+    assert result["type"] is FlowResultType.ABORT, result
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_COLLECT_ONLY] is True
+    assert "> 27 07 e7 f8 02 03 94 95 96 eb 47" in entry.data[CONF_CAPTURE]
+    assert entry.data[CONF_CAPTURE][0].startswith("# Recorded from ALPHA3 (family 52, type 1)")
