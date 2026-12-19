@@ -6,6 +6,19 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.5.0b1] - 2026-12-19
+
+Beta, so owners of an ALPHA3 (family 52, type 1) can record it fully from Home Assistant for
+their new-pump request. Needs grundfos-ble 0.7.0b1 and ble-bond 1.2.0.
+
+### Changed
+
+- Recording a pump this integration doesn't support yet now asks it every object grundfos-ble
+  knows, whatever type it answers with. Before, an ALPHA3's recording stopped after the
+  operation state, because it answers some objects under another type than an ALPHA2 GO.
+- A reply of another object type than expected now costs a second instead of ten, then the link
+  is brought up again as after a timeout.
+
 ## [0.4.0] - 2026-12-02
 
 ALPHA HWR pumps on older pump software show their readings again; they answer the motor state
@@ -269,7 +282,8 @@ Beta, for testing on real hardware before 0.2.0. Needs grundfos-ble 0.2.0.
 - First public release: reads a Grundfos ALPHA2 GO over Bluetooth LE through an ESPHome
   Bluetooth proxy. Read-only.
 
-[Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b1...HEAD
+[0.5.0b1]: https://github.com/83noit/ha-grundfos-ble/compare/v0.4.0...v0.5.0b1
 [0.4.0]: https://github.com/83noit/ha-grundfos-ble/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/83noit/ha-grundfos-ble/releases/tag/v0.3.0
 [0.3.0b2]: https://github.com/83noit/ha-grundfos-ble/releases/tag/v0.3.0b2
