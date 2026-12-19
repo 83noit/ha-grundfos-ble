@@ -1,0 +1,10 @@
+# Recorded from 6m GSC ALPHA3 B (family 52, type 1) on 2026-12-03T15:33:01+01:00 by Home Assistant.
+# One whole frame per '<' line.
+
+# alpha3_flow_head
+> 27 07 e7 f8 0a 03 5d 01 21 52 1f
+< 24 23 f8 e7 0a 1f 00 01 30 01 00 00 18 39 9a f8 ab 46 e0 54 60 7f ff ff ff 7f ff ff ff 41 e0 ce 69 7f ff ff ff 32 59
+
+# alpha3_motor
+> 27 07 e7 f8 0a 03 57 00 45 8a cd
+< 24 30 f8 e7 0a 2c 00 01 00 01 00 00 25 43 51 30 bb 43 91 3b 00 3d aa 61 99 41 a4 39 80 41 9d 4f 70 45 69 db 94 ff c0 00 00 42 28 00 00 42 04 00 00 01 08 99

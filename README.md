@@ -12,8 +12,10 @@ Bluetooth LE. Local, no cloud, no account. It talks to the pump directly, in the
 language (GENIbus).
 
 You get sensors for flow, head, power, speed, voltage, temperatures, control mode, setpoint,
-alarms and warnings. It only reads: it never changes anything on the pump, and the
-`grundfos-ble` version it uses refuses every write anyway.
+alarms and warnings. For the ALPHA2 GO and ALPHA HWR it only reads: it never changes
+anything on the pump, and the `grundfos-ble` version it uses refuses every write anyway.
+The only writes are the opt-in, experimental ALPHA3 Model B controls described in
+[docs/alpha3.md](docs/alpha3.md); they are off by default.
 
 It's built on the [grundfos-ble](https://github.com/83noit/grundfos-ble) library, which
 [credits](https://github.com/83noit/grundfos-ble#acknowledgements) the projects it learned
@@ -25,7 +27,8 @@ This project has nothing to do with Grundfos.
 ## What you need
 
 - A Grundfos ALPHA2 GO, or an ALPHA HWR (for example an ALPHA 15-58F). Other Grundfos Bluetooth
-  pumps, like the ALPHA3 and SCALA1, talk the same way but aren't supported yet. You can still
+  pumps, like SCALA1, talk the same way but aren't supported yet; one exact ALPHA3 Model B
+  firmware is supported experimentally (see [docs/alpha3.md](docs/alpha3.md)). You can still
   add one from *Add integration*, for data collection: it pairs once, records what the pump
   answers and creates no sensors. Download its diagnostics and attach them to a request so
   support can be added: see [Asking for a new pump](docs/new-pump.md). Automatic discovery stays

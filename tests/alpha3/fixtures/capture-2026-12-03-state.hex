@@ -1,0 +1,14 @@
+# Recorded from 6m GSC ALPHA3 B (family 52, type 1) on 2026-12-03T16:28:41+01:00 by Home Assistant.
+# One whole frame per '<' line.
+
+# alpha3_state_86_6
+> 27 07 e7 f8 0a 03 56 00 06 c5 5a
+< 24 12 f8 e7 0a 0e 00 01 2f 01 00 00 07 00 00 0e 46 de 45 a6 a4 2d
+
+# alpha3_state_86_8
+> 27 07 e7 f8 0a 03 56 00 08 24 94
+< 24 12 f8 e7 0a 0e 00 01 2f 01 00 00 07 01 00 0e 46 e1 92 ca d4 42
+
+# alpha3_state_86_10
+> 27 07 e7 f8 0a 03 56 00 0a 04 d6
+< 24 12 f8 e7 0a 0e 00 01 2f 01 00 00 07 00 06 0e 7f ff ff ff 7d be

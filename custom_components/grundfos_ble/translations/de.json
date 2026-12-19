@@ -1,0 +1,50 @@
+{
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "alpha3_live": "Experimentelle ALPHA3-Sensoren",
+          "alpha3_controls": "Experimentelle AUTOADAPT-Moduswahl aktivieren",
+          "alpha3_probe": "Lesenden ALPHA3-Objekt-Test (Diagnosetaste) aktivieren"
+        },
+        "data_description": {
+          "alpha3_controls": "Erlaubt bewusste Wechsel zwischen Heizkörper- (13), Fußbodenheizungs- (14) und kombiniertem AUTOADAPT (15) sowie experimentell Konstantdruck mit eigenem gespeichertem Sollwert; jeder andere Wechsel führt über Fußbodenheizung. Benötigt aktivierte ALPHA3-Sensoren. Keine automatischen Wechsel. Nach unklarem Schreibvorgang bleibt die Steuerung auch nach einem Neustart gesperrt. Pumpe prüfen und die rein lesende Quittierung verwenden.",
+          "alpha3_probe": "Fügt eine Diagnosetaste hinzu, die bei jedem Druck eine feste Liste von Kandidatenobjekten einmal liest (nur GET, es wird nichts geschrieben). Benötigt ALPHA3-Sensoren. Die Rohantworten stehen für die Entwicklung in der Integrationsdiagnose."
+        }
+      }
+    }
+  },
+  "entity": {
+    "select": {
+      "alpha3_mode": {
+        "name": "Regelmodus",
+        "state": {
+          "constant_pressure": "Konstantdruck",
+          "proportional_pressure": "Proportionaldruck",
+          "constant_curve": "Konstantkennlinie",
+          "radiator_autoadapt": "Heizkörper AUTOADAPT",
+          "underfloor_autoadapt": "Fußbodenheizung AUTOADAPT",
+          "combined_autoadapt": "Heizkörper und Fußbodenheizung AUTOADAPT"
+        }
+      }
+    },
+    "button": {
+      "alpha3_acknowledge": {
+        "name": "Pumpenzustand prüfen und Steuersperre quittieren"
+      },
+      "alpha3_probe": {
+        "name": "Kandidatenobjekte lesen (Diagnose)"
+      }
+    },
+    "number": {
+      "alpha3_cp_setpoint": {
+        "name": "Konstantdruck-Sollwert"
+      }
+    },
+    "switch": {
+      "alpha3_night_setback": {
+        "name": "Automatische Nachtabsenkung"
+      }
+    }
+  }
+}

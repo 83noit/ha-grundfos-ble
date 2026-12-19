@@ -6,6 +6,36 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+Experimental ALPHA3 Model B extension (see [docs/alpha3.md](docs/alpha3.md)).
+Verified on one pump: product 99371929, application software 99365052V01.00.06.00429,
+Bluetooth software 99365068V03.00.06.00001. Any other identity or firmware is refused.
+
+### Added
+
+- ALPHA3 sensors every 60 s over the existing bond: estimated flow and head, power, speed,
+  voltage, current, time of the last complete reading, lifetime energy, operating time, number
+  of starts, and the raw control mode, operation mode and control source codes.
+- Opt-in `alpha3_controls`: a select entity for the AUTOADAPT modes radiator (13), underfloor
+  (14) and combined (15). One SET of object 86/10 per change, acknowledged and read back
+  over a second connection. A failed or unclear change locks the control, also across
+  restarts, until the read-only "check pump state" button has verified the pump. Nothing is
+  retried. Changes between 13 and 15 go via 14.
+- Opt-in `alpha3_probe`: a diagnostic button that reads a fixed list of candidate objects once
+  per press (GET only) and keeps the raw replies in the integration diagnostics.
+- A number entity for the stored constant pressure setpoint (metres, limits read from the pump), one
+  SET of object 86/16 that changes only the setpoint bytes, and a `constant_pressure` mode that has been
+  verified on the pump for 14 → 0 (2026-12-04). Switching to it is refused when the stored setpoint
+  is more than 0.3 m above the head the pump currently holds.
+- Modes `proportional_pressure` (1) and `constant_curve` (2), each reachable from and back to constant pressure (0) or underfloor AUTOADAPT (14). Verified on the pump on 2026-12-04. The first run of the constant curve exposed two problems (a state check right after the SET that came too early, and a step-up guard comparing pascal with rpm); both are fixed and a second run on the pump confirmed them.
+- A read-only sensor and, with `alpha3_controls`, a switch for the automatic night setback (object 90/8); the switch writes one byte, reads it back over a second connection and locks on any unclear result. Verified on the pump on 2026-12-05.
+- A persistent operation log (state before and after every change) and a "last control operation" sensor.
+- A diagnostic sensor for the effective setpoint slot of object 86/8.
+- Sensors for active alarms and warnings (raw codes as attribute), and further statistics of object 93/1,
+  disabled by default.
+- Changes of mode, operation mode, control source or constant pressure setpoint made outside Home
+  Assistant are logged as `external` and fire the event `grundfos_ble_external_change`.
+- English and German texts for the new entities and options.
+
 ## [0.4.0] - 2026-12-02
 
 ALPHA HWR pumps on older pump software show their readings again; they answer the motor state

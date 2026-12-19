@@ -56,6 +56,7 @@ from grundfos_ble import (
     remove_bluez_bond,
 )
 
+from .alpha3_capture import capture_operation_state, is_target
 from .const import (
     BUTTON_FLAG_MAX_AGE,
     BUTTON_WAIT_TIMEOUT,
@@ -104,7 +105,9 @@ def _is_grundfos(service_info: BluetoothServiceInfoBleak) -> bool:
     )
 
 
-async def _async_capture(pump: GrundfosPump, recorder: Recorder) -> ProbeResult | None:
+async def _async_capture(
+    pump: GrundfosPump, recorder: Recorder, identity: Identity
+) -> ProbeResult | None:
     """Record everything an unsupported pump answers, for at most CAPTURE_TIMEOUT seconds.
 
     A pump that keeps the link but never answers would otherwise hold the pairing screen for
@@ -112,6 +115,9 @@ async def _async_capture(pump: GrundfosPump, recorder: Recorder) -> ProbeResult 
     """
     try:
         async with asyncio.timeout(CAPTURE_TIMEOUT):
+            if is_target(identity):
+                await capture_operation_state(recorder, identity)
+                return None  # capture-only: no profile, polling or sensors
             return (await record_capture(pump, recorder)).probe
     except TimeoutError:
         _LOGGER.info(
@@ -383,9 +389,10 @@ class GrundfosConfigFlow(ConfigFlow, domain=DOMAIN):
         """Run the pairing task with polling held off; it reports through the outcome."""
         coordinator: GrundfosCoordinator | None = None
         if self._entry is not None and self._entry.state is ConfigEntryState.LOADED:
-            coordinator = self._entry.runtime_data
-            coordinator.pause_polling()
-            await coordinator.async_wait_idle()  # a running poll would hold the pump's link
+            coordinator = getattr(self._entry, "runtime_data", None)
+            if coordinator is not None:
+                coordinator.pause_polling()
+                await coordinator.async_wait_idle()  # do not overlap a live BLE poll
         try:
             return await self._async_wait_and_pair(address)
         except Exception:
@@ -461,7 +468,7 @@ class GrundfosConfigFlow(ConfigFlow, domain=DOMAIN):
                     recorder.recording = False  # the serial and the owner's name stay out
                     identity = await pump.read_identity()
                     if identity.profile is None and self._collect:
-                        probe = await _async_capture(pump, recorder)
+                        probe = await _async_capture(pump, recorder, identity)
                     else:
                         recorder.recording = True
                         recorder.label = "probe"
@@ -632,7 +639,30 @@ class GrundfosOptionsFlow(OptionsFlow):
                             unit_of_measurement="s",
                             mode=selector.NumberSelectorMode.SLIDER,
                         )
-                    )
+                    ),
+                    **(
+                        {
+                            probatio.Optional(
+                                "alpha3_live",
+                                default=self.config_entry.options.get("alpha3_live", False),
+                            ): selector.BooleanSelector(),
+                            probatio.Optional(
+                                "alpha3_controls",
+                                default=self.config_entry.options.get("alpha3_controls", False),
+                            ): selector.BooleanSelector(),
+                            probatio.Optional(
+                                "alpha3_probe",
+                                default=self.config_entry.options.get("alpha3_probe", False),
+                            ): selector.BooleanSelector(),
+                        }
+                        if (
+                            self.config_entry.data.get(CONF_COLLECT_ONLY)
+                            and self.config_entry.data.get(CONF_MODEL) == "6m GSC ALPHA3 B"
+                            and self.config_entry.data.get(CONF_FAMILY) == 52
+                            and self.config_entry.data.get(CONF_TYPE) == 1
+                        )
+                        else {}
+                    ),
                 }
             ),
         )
