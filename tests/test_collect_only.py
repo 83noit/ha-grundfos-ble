@@ -34,7 +34,8 @@ from custom_components.grundfos_ble.const import (
     ISSUE_NOW_SUPPORTED,
 )
 from custom_components.grundfos_ble.diagnostics import async_get_config_entry_diagnostics
-from grundfos_ble import Capture, PairingRequired, ProbeResult, Recorder
+from custom_components.grundfos_ble.redact import redact_address
+from grundfos_ble import Capture, GrundfosError, PairingRequired, ProbeResult, Recorder
 
 from .conftest import (
     PROXY_SOURCE,
@@ -264,6 +265,65 @@ async def test_the_fix_sends_a_refused_bond_to_reconfigure(
     assert result["type"] == "form"
     assert result["errors"] == {"base": "needs_pairing"}
     assert entry.data[CONF_COLLECT_ONLY] is True
+
+
+async def test_the_fix_waits_as_long_as_a_poll_and_logs_why_it_failed(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    proxy: FakeProxyScanner,
+    mock_fix: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """No button is pressed for the fix, so it must not use the pairing step's 5 s (#13)."""
+    assert await async_setup_component(hass, "repairs", {})
+    mock_fix["transport"].connect.side_effect = GrundfosError(
+        f"timed out connecting to {PUMP_NAME}"
+    )
+    entry = _collect_entry(52, 6)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    proxy.inject()
+    await hass.async_block_till_done()
+    issue = _issue(hass, entry)
+    assert issue is not None
+
+    client = await hass_client()
+    flow = await start_repair_fix_flow(client, DOMAIN, issue.issue_id)
+    with patch(
+        "custom_components.grundfos_ble.repairs.BleTransport", return_value=mock_fix["transport"]
+    ) as transport_class:
+        result = await process_repair_fix_flow(client, flow["flow_id"], json={})
+    assert result["errors"] == {"base": "cannot_connect"}
+    kwargs = transport_class.call_args.kwargs
+    assert "connect_timeout" not in kwargs
+    assert "max_attempts" not in kwargs
+    warning = next(r for r in caplog.records if r.levelname == "WARNING")
+    message = warning.getMessage()
+    assert "timed out connecting" in message
+    assert f"via {redact_address(PROXY_SOURCE)}" in message
+    assert PROXY_SOURCE not in message
+    assert entry.data[CONF_COLLECT_ONLY] is True
+
+
+async def test_reconfigure_turns_a_pump_supported_later_into_a_normal_entry(
+    hass: HomeAssistant, proxy: FakeProxyScanner, mock_pairing: dict[str, Any]
+) -> None:
+    """Pairing again also converts the entry, for when the fix cannot connect (#13)."""
+    entry = _collect_entry(52, 6)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    proxy.inject()
+    await hass.async_block_till_done()
+
+    result = await entry.start_reconfigure_flow(hass)
+    result = await _run_pairing(hass, result["flow_id"])
+    assert result["type"] is FlowResultType.ABORT, result
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert entry.data[CONF_COLLECT_ONLY] is False
+    assert entry.state is config_entries.ConfigEntryState.LOADED
+    assert er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    assert _issue(hass, entry) is None
 
 
 async def test_a_loaded_collect_only_entry_can_be_reconfigured(

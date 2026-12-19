@@ -6,6 +6,13 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The repair that converts a data-collection entry once its pump is supported could time out:
+  it allowed 5 s to connect, the time meant for pairing right after the pump's button is
+  pressed, while no button is pressed for the repair. It now gets a poll's 10 s and two attempts, and a failure is
+  logged with the reason and the adapter or proxy it went through (#13).
+
 ## [0.5.0b3] - 2026-12-19
 
 Beta: reads the ALPHA3 (family 52, type 1). Needs grundfos-ble 0.7.0b2 and ble-bond 1.2.0.

@@ -7,6 +7,7 @@ then reloads with its sensors. If the bond is gone, the user is sent to Reconfig
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from homeassistant.components import bluetooth
@@ -23,9 +24,11 @@ from grundfos_ble import (
 )
 
 from .config_flow import capture_lines, supported_entry_data
-from .const import CONF_CAPABILITIES, CONF_COLLECT_ONLY, PAIR_CONNECT_TIMEOUT
+from .const import CONF_CAPABILITIES, CONF_COLLECT_ONLY
 from .coordinator import GrundfosConfigEntry
-from .redact import scrub
+from .redact import redact_address, scrub, scrub_scanners
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class NowSupportedFlow(RepairsFlow):
@@ -34,6 +37,7 @@ class NowSupportedFlow(RepairsFlow):
     def __init__(self, entry: GrundfosConfigEntry) -> None:
         """Remember the entry to convert."""
         self._entry = entry
+        self._source: str | None = None
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         """Start at the confirmation."""
@@ -48,9 +52,11 @@ class NowSupportedFlow(RepairsFlow):
         if user_input is not None:
             try:
                 data = await self._async_read()
-            except PairingRequired:
+            except PairingRequired as err:
+                self._log_failure(err)
                 errors["base"] = "needs_pairing"
             except (GrundfosError, TimeoutError) as err:
+                self._log_failure(err)
                 errors["base"] = "cannot_connect"
                 placeholders["reason"] = scrub(str(err)) or type(err).__name__
             else:
@@ -66,16 +72,39 @@ class NowSupportedFlow(RepairsFlow):
             step_id="confirm", errors=errors, description_placeholders=placeholders
         )
 
+    def _log_failure(self, err: BaseException) -> None:
+        """Say in the log why the fix failed and through which adapter or proxy."""
+        _LOGGER.warning(
+            "Could not read %s to convert it: %s (via %s)",
+            redact_address(self._entry.data[CONF_ADDRESS]),
+            scrub_scanners(self.hass, str(err)) or type(err).__name__,
+            scrub_scanners(self.hass, self._source) or "no adapter or proxy",
+        )
+
     async def _async_read(self) -> dict[str, Any] | None:
-        """Connect with the existing bond, read and probe; None if the pump is still unknown."""
+        """Connect with the existing bond, read and probe; None if the pump is still unknown.
+
+        No button is pressed here, so the connection gets a poll's time and attempts, not the
+        pairing step's short window.
+        """
         address: str = self._entry.data[CONF_ADDRESS]
+        self._source = None
+        heard = [
+            f"{scrub_scanners(self.hass, d.scanner.source)} "
+            f"({'connectable' if d.scanner.connectable else 'passive'}, {d.advertisement.rssi} dBm)"
+            for d in bluetooth.async_scanner_devices_by_address(
+                self.hass, address, connectable=False
+            )
+        ]
+        _LOGGER.debug(
+            "Converting %s; heard by: %s", redact_address(address), ", ".join(heard) or "nobody"
+        )
         device = bluetooth.async_ble_device_from_address(self.hass, address, connectable=True)
         if device is None:
             raise GrundfosError("no Bluetooth proxy that can connect hears the pump")
         transport = BleTransport(
             device,
             name=self._entry.title,
-            connect_timeout=PAIR_CONNECT_TIMEOUT,
             device_callback=lambda: bluetooth.async_ble_device_from_address(
                 self.hass, address, connectable=True
             ),
@@ -83,7 +112,15 @@ class NowSupportedFlow(RepairsFlow):
         recorder = Recorder(transport)
         pump = GrundfosPump(recorder)
         try:
-            await recorder.connect()
+            try:
+                await recorder.connect()
+            finally:
+                self._source = transport.last_source
+            _LOGGER.debug(
+                "Connected to %s via %s",
+                redact_address(address),
+                scrub_scanners(self.hass, self._source),
+            )
             recorder.recording = False  # the serial and the owner's name stay out
             identity = await pump.read_identity()
             if identity.profile is None:
