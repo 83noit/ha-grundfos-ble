@@ -7,9 +7,8 @@
 [![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/default)
 [![License: MIT](https://img.shields.io/github/license/83noit/ha-grundfos-ble)](LICENSE)
 
-Watch a **Grundfos ALPHA2 GO**, **ALPHA HWR** or (in beta) **ALPHA3** circulator pump from
-Home Assistant, over
-Bluetooth LE. Local, no cloud, no account. It talks to the pump directly, in the pump's own
+Watch a **Grundfos ALPHA2 GO**, **ALPHA HWR** or **ALPHA3** circulator pump from Home
+Assistant, over Bluetooth LE. Local, no cloud, no account. It talks to the pump directly, in the pump's own
 language (GENIbus).
 
 You get sensors for flow, head, power, speed, voltage, temperatures, control mode, setpoint,
@@ -18,14 +17,14 @@ alarms and warnings. It only reads: it never changes anything on the pump, and t
 
 It's built on the [grundfos-ble](https://github.com/83noit/grundfos-ble) library, which
 [credits](https://github.com/83noit/grundfos-ble#acknowledgements) the projects it learned
-from. Status: alpha, tested on one ALPHA2 GO XX-75, and by its owner on one ALPHA HWR (an
-ALPHA 15-58F). ALPHA3 support is in beta, built from one ALPHA3 25-40 180's recording.
+from. Status: alpha, tested on one ALPHA2 GO XX-75, and by their owners on one ALPHA HWR (an
+ALPHA 15-58F) and one ALPHA3 (a 25-40 180).
 
 This project has nothing to do with Grundfos.
 
 ## What you need
 
-- A Grundfos ALPHA2 GO, an ALPHA HWR (for example an ALPHA 15-58F) or, in beta, an ALPHA3.
+- A Grundfos ALPHA2 GO, an ALPHA HWR (for example an ALPHA 15-58F) or an ALPHA3.
   Other Grundfos Bluetooth pumps, like the SCALA1, talk the same way but aren't supported yet. You can still
   add one from *Add integration*, for data collection: it pairs once, records what the pump
   answers and creates no sensors. Download its diagnostics and attach them to a request so
@@ -198,12 +197,12 @@ actions:
 - Alpha, built in my spare time for my own setup: see
   [SUPPORT.md](https://github.com/83noit/ha-grundfos-ble/blob/main/SUPPORT.md) for what to expect.
 - Read-only for now.
-- Only ESPHome Bluetooth proxies have been tested. A local Linux (BlueZ) adapter can pair since
-  0.1.2, but it hasn't been tested here, and a built-in adapter may drop polls, which show up
+- ESPHome Bluetooth proxies are what's tested here. A local Linux (BlueZ) adapter can pair
+  since 0.1.2, and an ALPHA3 owner polls through a USB one, but a built-in adapter may drop polls, which show up
   as gaps in the history. An ESPHome proxy near the pump is the way to go. When you pair
   through a local adapter, it keeps the bond it already has unless the pump turns that bond
   down during the button window, so a *Reconfigure* you give up on leaves a working bond alone.
-- Three kinds of pump: the ALPHA2 GO, the ALPHA HWR and, in beta, the ALPHA3. The ALPHA HWR
+- Three kinds of pump: the ALPHA2 GO, the ALPHA HWR and the ALPHA3. The ALPHA HWR
   doesn't report an electronics temperature, so that sensor stays unknown. The ALPHA3 has no
   temperature sensors (its readings that look like temperatures aren't confirmed yet), flow
   limiters or panel setting. Any other pump can only be added for
