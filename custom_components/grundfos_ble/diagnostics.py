@@ -20,6 +20,7 @@ from .const import (
     CONF_SERIAL_NUMBER,
     CONF_UNIT_NAME,
 )
+from .control import mode_name, show_setpoint
 from .coordinator import GrundfosConfigEntry, accepted_versions
 from .redact import REDACTED, redact_address, scrub, scrub_scanners
 
@@ -152,7 +153,10 @@ async def async_get_config_entry_diagnostics(
         },
         "control": {
             "allowed": coordinator.control_allowed,
-            "modes": {str(m): low for m, low in coordinator.permissions.modes.items()},
+            "minimums": {
+                mode_name(mode): None if low is None else show_setpoint(mode, low)
+                for mode, low in coordinator.permissions.modes.items()
+            },
             "flow_limiters": coordinator.permissions.flow_limiters,
             "autonight": coordinator.permissions.autonight,
             "start": coordinator.permissions.start,

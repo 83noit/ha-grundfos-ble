@@ -12,6 +12,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -696,17 +697,24 @@ async def test_an_old_entry_that_turns_out_to_be_an_alpha_hwr_stays_read_only(
 async def test_diagnostics_show_the_permissions_and_the_last_change(
     hass: HomeAssistant, proxy: FakeProxyScanner, pump: Pump
 ) -> None:
-    entry = _entry(ALLOWED)
+    options = {
+        **ALLOWED,
+        OPT_MODES: ["constant_pressure", *ALLOWED[OPT_MODES]],
+        OPT_MINIMUMS: {"constant_pressure": 2.9, "constant_curve": 2500.0},
+    }
+    entry = _entry(options)
     coordinator = await _load(hass, entry, proxy)
     pump.unreachable = True
     with pytest.raises(HomeAssistantError):
         await coordinator.async_write("autonight", lambda p: p.set_autonight(True))
     control = (await async_get_config_entry_diagnostics(hass, entry))["control"]
     assert control["allowed"] is True
-    assert control["modes"] == {
-        str(int(ControlMode.CONSTANT_CURVE)): 2500.0,
-        str(int(ControlMode.CP_AUTOADAPT)): None,
+    assert control["minimums"] == {
+        "constant_pressure": "2.9 m",
+        "constant_curve": "2500 rpm",
+        "cp_autoadapt": None,
     }
+    assert dt_util.parse_datetime(control["last_write"]["at"]) is not None
     assert control["last_write"]["outcome"] == "not sent"
 
 

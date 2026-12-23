@@ -117,8 +117,10 @@ The same form has *Allow control*, for a pump that can be changed.
 mistakes in them. If something has to keep the water moving, such as a wood stove or a solid-fuel
 boiler, protect it with something that works without Home Assistant.
 
-Control is in beta and works on the **ALPHA2 GO** only. It was tried on one, an XX-75, with the
-library's own test; this integration's controls have only been run against a simulated pump so far.
+Control is in beta and works on the **ALPHA2 GO** only. It was tried from Home Assistant on one, an
+XX-75: constant curve and constant pressure with their setpoints, AutoNight and the maximum flow
+limiter. The library's own test covered the rest on that pump; from Home Assistant, the other modes,
+the minimum flow limiter, Start and Stop have only been run against a simulated pump so far.
 The ALPHA HWR and the ALPHA3 stay read-only until an owner has run the library's
 [write test](https://github.com/83noit/grundfos-ble#testing-writes-on-your-pump) on one.
 

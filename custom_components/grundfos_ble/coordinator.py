@@ -716,6 +716,7 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
     def _note_write(self, control: str, outcome: str, err: BaseException | None) -> None:
         """Log how a change ended and keep it for diagnostics."""
         self.last_write = {
+            "at": dt_util.utcnow().isoformat(timespec="seconds"),
             "control": control,
             "outcome": outcome,
             "error": "" if err is None else f"{type(err).__name__}: {err}",

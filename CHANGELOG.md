@@ -6,6 +6,11 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The diagnostics give each mode's minimum with its name and unit, and the time of the last change.
+- The README says which controls have been tried on a real ALPHA2 GO.
+
 ## [0.6.0b1] - 2026-12-23
 
 Beta: control of an ALPHA2 GO, off until you allow it. Upgrading changes nothing by itself. Needs
