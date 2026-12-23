@@ -6,6 +6,11 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.6.0b2] - 2026-12-23
+
+Beta: the controls of 0.6.0b1, now tried on a real ALPHA2 GO. They work as they did. Needs
+grundfos-ble 0.8.0b2, as 0.6.0b1 did.
+
 ### Changed
 
 - The diagnostics give each mode's minimum with its name and unit, and the time of the last change.
@@ -366,6 +371,7 @@ Beta, for testing on real hardware before 0.2.0. Needs grundfos-ble 0.2.0.
   Bluetooth proxy. Read-only.
 
 [Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0...HEAD
+[0.6.0b2]: https://github.com/83noit/ha-grundfos-ble/compare/v0.6.0b1...v0.6.0b2
 [0.6.0b1]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0...v0.6.0b1
 [0.5.0]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b4...v0.5.0
 [0.5.0b4]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b3...v0.5.0b4
