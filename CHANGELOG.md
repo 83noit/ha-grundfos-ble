@@ -6,6 +6,8 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.6.0b1] - 2026-12-23
+
 Beta: control of an ALPHA2 GO, off until you allow it. Upgrading changes nothing by itself. Needs
 grundfos-ble 0.8.0b2. Only tried against a simulated pump so far.
 
@@ -359,6 +361,7 @@ Beta, for testing on real hardware before 0.2.0. Needs grundfos-ble 0.2.0.
   Bluetooth proxy. Read-only.
 
 [Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0...HEAD
+[0.6.0b1]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0...v0.6.0b1
 [0.5.0]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b4...v0.5.0
 [0.5.0b4]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b3...v0.5.0b4
 [0.5.0b3]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b2...v0.5.0b3
