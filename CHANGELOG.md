@@ -6,6 +6,27 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+Beta: control of an ALPHA2 GO, off until you allow it. Upgrading changes nothing by itself. Needs
+grundfos-ble 0.8.0b2. Only tried against a simulated pump so far.
+
+### Added
+
+- *Allow control* in the options, for the ALPHA2 GO. You choose the control modes Home Assistant may
+  select, a minimum for each one that has a setpoint, and whether it may change the flow limiters,
+  switch AutoNight and stop the pump. This is not a safety device: see the README.
+- With control allowed: a select for the control mode, a number per mode for its setpoint, a Start
+  button, and *Flow limiter active*, which shows that a limiter is holding the pump back. If you
+  allow them: a Stop button, an AutoNight switch, and switches and limits for the flow limiters.
+- The `grundfos_ble.set_operation` action sets a mode and its setpoint together, and fails when the
+  pump can't be reached.
+- With control allowed, repair notices while the pump is stopped, and when a change may have left it
+  running below your minimum.
+
+### Changed
+
+- Changing the options reloads the integration.
+- A pump paired before 0.5.0b3 is asked what kind it is before control can be allowed.
+
 ## [0.5.0] - 2026-12-22
 
 Everything in 0.5.0b1 to 0.5.0b4 below. The ALPHA3 support is confirmed by the owner of an

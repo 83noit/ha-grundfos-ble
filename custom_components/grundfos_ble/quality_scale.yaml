@@ -5,8 +5,8 @@
 rules:
   # Bronze
   action-setup:
-    status: exempt
-    comment: The integration registers no custom actions.
+    status: done
+    comment: set_operation is registered in async_setup.
   appropriate-polling:
     status: done
     comment: >-
@@ -28,8 +28,8 @@ rules:
       grundfos-ble is MIT, public on GitHub, and published to PyPI by trusted publishing from
       its CI.
   docs-actions:
-    status: exempt
-    comment: No custom actions.
+    status: done
+    comment: README.
   docs-conditions:
     status: exempt
     comment: No custom conditions.
@@ -63,14 +63,18 @@ rules:
 
   # Silver
   action-exceptions:
-    status: exempt
-    comment: No custom actions and only read-only platforms.
+    status: done
+    comment: >-
+      Every change that is refused, rejected, half applied or unconfirmed raises, and says whether
+      the pump was changed.
   config-entry-unloading:
     status: done
-    comment: Unloading cancels a running poll and waits for it, so no poll outlives the entry.
+    comment: >-
+      Unloading waits for a running change, cancels a running poll and drops whatever waits, so
+      nothing outlives the entry.
   docs-configuration-parameters:
     status: done
-    comment: README describes the poll-interval option.
+    comment: README describes the poll interval and the control options.
   docs-installation-parameters:
     status: done
     comment: README describes the pairing step (there are no typed parameters).
@@ -127,8 +131,8 @@ rules:
   entity-disabled-by-default: done
   entity-translations: done
   exception-translations:
-    status: exempt
-    comment: The integration raises no custom exceptions to the user; flow errors are translated.
+    status: done
+    comment: Every refusal reason of the library has its own translated text.
   icon-translations: done
   reconfiguration-flow:
     status: done
@@ -139,7 +143,8 @@ rules:
       Lost pairing goes through the reauthentication flow. Non-fixable issues cover a proxy
       that forgets its pairing after one session, a proxy that cannot pair, an hour of
       failed polls while the pump is heard, and data in a version this integration can't read
-      (usually after a pump software update); each closes after the next good poll.
+      (usually after a pump software update); each closes after the next good poll. With control
+      allowed, two more cover a stopped pump and one that may run below its owner's minimum.
   stale-devices:
     status: exempt
     comment: One static device per config entry, tied to its lifecycle.
