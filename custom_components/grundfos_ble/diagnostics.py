@@ -150,6 +150,19 @@ async def async_get_config_entry_diagnostics(
             "last_poll_source": scrub(coordinator.last_poll_source),
             "forgetful_proxy": coordinator.forgetful_proxy,
         },
+        "control": {
+            "allowed": coordinator.control_allowed,
+            "modes": {str(m): low for m, low in coordinator.permissions.modes.items()},
+            "flow_limiters": coordinator.permissions.flow_limiters,
+            "autonight": coordinator.permissions.autonight,
+            "start": coordinator.permissions.start,
+            "stop": coordinator.permissions.stop,
+            "must_read": coordinator.must_read,
+            "flow_limiter_ranges_m3h": _plain(coordinator.limiter_ranges),
+            "last_write": None
+            if coordinator.last_write is None
+            else {k: _scrub_names(v, hass, entry) for k, v in coordinator.last_write.items()},
+        },
         "data": _plain(coordinator.data),
         "last_frames": [{"direction": d, "frame": f} for d, f in coordinator.last_frames],
         # A reply in a data version this integration can't read, kept whole for whoever adds it.

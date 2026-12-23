@@ -27,8 +27,16 @@ class GrundfosBinarySensorDescription(BinarySensorEntityDescription):
 
     is_on_fn: Callable[[GrundfosCoordinator], bool | None]
     requires: tuple[str, ...] = ()
+    exists_fn: Callable[[GrundfosCoordinator], bool] | None = None
     always_available: bool = False
     """Connectivity-style sensors report off instead of going unavailable."""
+
+
+def _any_limiter(coordinator: GrundfosCoordinator) -> bool | None:
+    limiters = (coordinator.data.max_limiter, coordinator.data.min_limiter)
+    if any(limiter is not None and limiter.enabled for limiter in limiters):
+        return True
+    return None if None in limiters else False
 
 
 BINARY_SENSORS: tuple[GrundfosBinarySensorDescription, ...] = (
@@ -63,6 +71,14 @@ BINARY_SENSORS: tuple[GrundfosBinarySensorDescription, ...] = (
         entity_registry_enabled_default=False,
         requires=(CAP_MAX_FLOW_LIMITER, CAP_MIN_FLOW_LIMITER),
         is_on_fn=lambda c: None if c.data.min_limiter is None else c.data.min_limiter.enabled,
+    ),
+    GrundfosBinarySensorDescription(
+        # A limiter holds the pump back without changing the setpoint it reports.
+        key="flow_limiter_active",
+        translation_key="flow_limiter_active",
+        requires=(CAP_MAX_FLOW_LIMITER, CAP_MIN_FLOW_LIMITER),
+        exists_fn=lambda c: c.control_allowed,
+        is_on_fn=_any_limiter,
     ),
 )
 

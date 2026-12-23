@@ -19,6 +19,7 @@ import logging
 import time
 from typing import Any
 
+from bleak.exc import BleakError
 from homeassistant.components import bluetooth
 from homeassistant.components.bluetooth import (
     BluetoothScanningMode,
@@ -30,7 +31,7 @@ from homeassistant.config_entries import (
     ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
-    OptionsFlow,
+    OptionsFlowWithReload,
 )
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant, callback
@@ -60,6 +61,10 @@ from .const import (
     BUTTON_FLAG_MAX_AGE,
     BUTTON_WAIT_TIMEOUT,
     BUTTON_WINDOW,
+    CAP_AUTONIGHT,
+    CAP_MAX_FLOW_LIMITER,
+    CAP_MIN_FLOW_LIMITER,
+    CAP_OPERATION,
     CAPTURE_TIMEOUT,
     CONF_BLE_SOFTWARE_VERSION,
     CONF_CAPABILITIES,
@@ -77,9 +82,16 @@ from .const import (
     DOMAIN,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
+    OPT_ALLOW_AUTONIGHT,
+    OPT_ALLOW_CONTROL,
+    OPT_ALLOW_FLOW_LIMITERS,
+    OPT_ALLOW_STOP,
+    OPT_MINIMUMS,
+    OPT_MODES,
     OPT_SCAN_INTERVAL,
     PAIR_CONNECT_TIMEOUT,
 )
+from .control import ControlFacts, may_start_and_stop, mode_name
 from .coordinator import GrundfosCoordinator
 from .redact import redact_address, scrub
 
@@ -391,7 +403,8 @@ class GrundfosConfigFlow(ConfigFlow, domain=DOMAIN):
                 if isinstance(runtime, GrundfosCoordinator):
                     coordinator = runtime
                     coordinator.pause_polling()
-                    await coordinator.async_wait_idle()  # a running poll holds the pump's link
+                    if not await coordinator.async_wait_idle():
+                        return PairOutcome(error="pump_busy")
             return await self._async_wait_and_pair(address)
         except Exception:
             _LOGGER.exception("Unexpected error while pairing with %s", redact_address(address))
@@ -613,31 +626,172 @@ class GrundfosConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
-class GrundfosOptionsFlow(OptionsFlow):
-    """Poll interval."""
+class GrundfosOptionsFlow(OptionsFlowWithReload):
+    """Poll interval, and what Home Assistant may change on the pump (nothing by default)."""
+
+    def __init__(self) -> None:
+        """Initialise flow state."""
+        self._options: dict[str, Any] = {}
+        self._facts: ControlFacts | None = None
+
+    def _may_offer_control(self) -> bool:
+        """Offer control for a pump this release writes to, or one still to be identified."""
+        data = self.config_entry.data
+        if data.get(CONF_COLLECT_ONLY):
+            return False
+        family, type_ = data.get(CONF_FAMILY), data.get(CONF_TYPE)
+        if family is None or type_ is None:
+            return True
+        profile = profile_for(family, type_)
+        return profile is not None and profile.writes_enabled
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Show and store the options."""
+        """Set the poll interval and whether control is allowed at all."""
+        errors: dict[str, str] = {}
+        current: Mapping[str, Any] = user_input or self.config_entry.options
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
+            if not user_input.get(OPT_ALLOW_CONTROL):
+                return self.async_create_entry(
+                    data={OPT_SCAN_INTERVAL: user_input[OPT_SCAN_INTERVAL]}
+                )
+            error = await self._async_read_facts()
+            if error is None:
+                self._options = dict(user_input)
+                return await self.async_step_control()
+            errors["base"] = error
+        fields: dict[Any, Any] = {
+            probatio.Required(
+                OPT_SCAN_INTERVAL,
+                default=current.get(OPT_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=MIN_SCAN_INTERVAL,
+                    max=MAX_SCAN_INTERVAL,
+                    step=5,
+                    unit_of_measurement="s",
+                    mode=selector.NumberSelectorMode.SLIDER,
+                )
+            )
+        }
+        if self._may_offer_control():
+            allowed = bool(current.get(OPT_ALLOW_CONTROL))
+            fields[probatio.Required(OPT_ALLOW_CONTROL, default=allowed)] = (
+                selector.BooleanSelector()
+            )
         return self.async_show_form(
-            step_id="init",
-            data_schema=probatio.Schema(
-                {
-                    probatio.Required(
-                        OPT_SCAN_INTERVAL,
-                        default=self.config_entry.options.get(
-                            OPT_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
-                        ),
-                    ): selector.NumberSelector(
-                        selector.NumberSelectorConfig(
-                            min=MIN_SCAN_INTERVAL,
-                            max=MAX_SCAN_INTERVAL,
-                            step=5,
-                            unit_of_measurement="s",
-                            mode=selector.NumberSelectorMode.SLIDER,
-                        )
-                    )
-                }
+            step_id="init", data_schema=probatio.Schema(fields), errors=errors
+        )
+
+    async def _async_read_facts(self) -> str | None:
+        """Ask the pump what it is and what it accepts; return an error key when it can't be."""
+        entry = self.config_entry
+        coordinator = getattr(entry, "runtime_data", None)
+        if entry.state is not ConfigEntryState.LOADED or not isinstance(
+            coordinator, GrundfosCoordinator
+        ):
+            return "cannot_read_pump"
+        try:
+            facts = await coordinator.async_read_control_facts()
+        except (GrundfosError, BleakError, TimeoutError) as err:
+            _LOGGER.warning("Could not read the pump for its control options: %s", scrub(str(err)))
+            return "cannot_read_pump"
+        if facts is None:
+            return "control_not_supported"
+        known = (entry.data.get(CONF_FAMILY), entry.data.get(CONF_TYPE))
+        if None in known:  # paired before 0.5.0b3
+            self.hass.config_entries.async_update_entry(
+                entry, data={**entry.data, CONF_FAMILY: facts.family, CONF_TYPE: facts.type}
+            )
+        elif known != (facts.family, facts.type):
+            return "other_pump"
+        if not facts.profile.writes_enabled:
+            return "control_not_supported"
+        capabilities = entry.data.get(CONF_CAPABILITIES, ())
+        if CAP_OPERATION not in capabilities:  # it didn't answer when the pump was paired
+            self.hass.config_entries.async_update_entry(
+                entry,
+                data={**entry.data, CONF_CAPABILITIES: sorted({*capabilities, CAP_OPERATION})},
+            )
+        self._facts = facts
+        return None
+
+    async def async_step_control(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose the control modes and the other settings Home Assistant may change."""
+        assert self._facts is not None
+        if user_input is not None:
+            self._options.update(user_input)
+            return await self.async_step_minimums()
+        controls = self._facts.profile.controls
+        modes = [
+            mode_name(mode)
+            for mode, control in controls.modes.items()
+            if control.setpoint is None or mode in self._facts.ranges
+        ]
+        stored = self.config_entry.options
+        fields: dict[Any, Any] = {
+            probatio.Required(
+                OPT_MODES, default=[m for m in stored.get(OPT_MODES, []) if m in modes]
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=modes,
+                    multiple=True,
+                    mode=selector.SelectSelectorMode.LIST,
+                    translation_key="control_mode",
+                )
+            )
+        }
+        capabilities = self.config_entry.data.get(CONF_CAPABILITIES, ())
+        for option, offered in (
+            (
+                OPT_ALLOW_FLOW_LIMITERS,
+                controls.flow_limiters
+                and CAP_MAX_FLOW_LIMITER in capabilities
+                and CAP_MIN_FLOW_LIMITER in capabilities,
             ),
+            (OPT_ALLOW_AUTONIGHT, controls.autonight and CAP_AUTONIGHT in capabilities),
+            (OPT_ALLOW_STOP, may_start_and_stop(self._facts.profile)),
+        ):
+            if offered:
+                fields[probatio.Required(option, default=bool(stored.get(option)))] = (
+                    selector.BooleanSelector()
+                )
+        return self.async_show_form(step_id="control", data_schema=probatio.Schema(fields))
+
+    async def async_step_minimums(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for the lowest setpoint of each chosen mode that has one; there is no default."""
+        assert self._facts is not None
+        ranges = {
+            mode_name(mode): found
+            for mode, found in self._facts.ranges.items()
+            if mode_name(mode) in self._options[OPT_MODES]
+        }
+        if user_input is not None or not ranges:
+            return self.async_create_entry(data={**self._options, OPT_MINIMUMS: user_input or {}})
+        stored = self.config_entry.options.get(OPT_MINIMUMS, {})
+        fields: dict[Any, Any] = {}
+        placeholders: dict[str, str] = {}
+        for name, found in ranges.items():
+            low, high = found.field_range
+            now = "?" if found.stored is None else f"{found.stored:.4g}"
+            placeholders[name] = f"{low:g} - {high:g} {found.unit} ({now} {found.unit})"
+            chosen = stored.get(name)
+            keep = chosen is not None and low <= chosen <= high
+            key = probatio.Required(name, default=chosen) if keep else probatio.Required(name)
+            fields[key] = selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=low,
+                    max=high,
+                    step=found.step,
+                    unit_of_measurement=found.unit,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            )
+        return self.async_show_form(
+            step_id="minimums",
+            data_schema=probatio.Schema(fields),
+            description_placeholders=placeholders,
         )

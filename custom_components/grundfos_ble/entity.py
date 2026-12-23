@@ -20,11 +20,14 @@ def supported[D: EntityDescription](
     platform: str,
     coordinator: GrundfosCoordinator,
     descriptions: Iterable[D],
+    *,
+    allowed: bool = True,
 ) -> list[D]:
     """Return the descriptions this pump supports; drop the registry entries of the rest.
 
     Capabilities are only ever dropped when the pump positively denied an object on re-pairing,
-    so this removes the entities of objects the pump says it no longer has.
+    so this removes the entities of objects the pump says it no longer has, and the controls
+    their owner no longer allows (``allowed``, ``exists_fn``).
     """
     registry = er.async_get(hass)
     kept: list[D] = []
@@ -33,8 +36,10 @@ def supported[D: EntityDescription](
         exists: Callable[[GrundfosCoordinator], bool] | None = getattr(
             description, "exists_fn", None
         )
-        if (exists is None or exists(coordinator)) and all(
-            coordinator.has(capability) for capability in requires
+        if (
+            allowed
+            and (exists is None or exists(coordinator))
+            and all(coordinator.has(capability) for capability in requires)
         ):
             kept.append(description)
         elif entity_id := registry.async_get_entity_id(

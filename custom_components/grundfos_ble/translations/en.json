@@ -38,6 +38,7 @@
     },
     "error": {
       "no_connectable_proxy": "No Bluetooth proxy that can make connections hears this pump. An ESPHome proxy with active connections enabled is needed within a few metres of the pump; Shelly devices only listen.",
+      "pump_busy": "Home Assistant is still talking to the pump. Wait a few minutes, then try again.",
       "button_timeout": "The pump did not report a button press within a minute.",
       "window_missed": "The pump refused pairing: the connection through {source} took {seconds} s and arrived after the three-second window, or the button was pressed too early. Try again and press the button as soon as the waiting screen shows.",
       "cannot_connect": "Could not connect through {source}: {reason}",
@@ -58,14 +59,53 @@
   "options": {
     "step": {
       "init": {
-        "title": "Polling",
+        "title": "Polling and control",
         "data": {
-          "scan_interval": "Seconds between readings"
+          "scan_interval": "Seconds between readings",
+          "allow_control": "Allow control"
         },
         "data_description": {
-          "scan_interval": "Each reading opens a short Bluetooth connection, usually a few seconds long. While Home Assistant is connected the Grundfos GO app cannot connect."
+          "scan_interval": "Each reading opens a short Bluetooth connection, usually a few seconds long. While Home Assistant is connected the Grundfos GO app cannot connect.",
+          "allow_control": "Lets Home Assistant change this pump. You choose what on the next screens; nothing is changed by turning this on. The pump has to be powered and in range now, because its own limits are read first. Turning it off removes the controls and forgets the choices below it."
+        }
+      },
+      "control": {
+        "title": "What Home Assistant may change",
+        "description": "This is not a safety device. If something has to keep the water moving, such as a wood stove, don't rely on Home Assistant for it.",
+        "data": {
+          "control_modes": "Control modes Home Assistant may select",
+          "allow_flow_limiters": "Allow changing the flow limiters",
+          "allow_autonight": "Allow switching AutoNight",
+          "allow_stop": "Allow stopping the pump"
+        },
+        "data_description": {
+          "control_modes": "Only these can be selected. You set a minimum for each one that has a setpoint on the next screen. The AUTOADAPT modes choose their own setpoint, so they can't have a minimum.",
+          "allow_flow_limiters": "The maximum flow limiter can hold the flow below what your minimum setpoints would give.",
+          "allow_autonight": "AutoNight makes the pump run slower at night, whatever your minimum setpoints are.",
+          "allow_stop": "Adds a Stop button. A stopped pump stays stopped, even after a power cut. Leave this off if a thermostat or relay powers the pump when something needs circulation: it would have power and not turn. Starting a stopped pump is always allowed."
+        }
+      },
+      "minimums": {
+        "title": "Lowest setpoints",
+        "description": "Home Assistant never sets a lower value than these, and won't select a mode whose stored setpoint is lower. They don't limit the pump's own panel or the Grundfos GO app. Choose values that move enough water for whatever depends on this pump.",
+        "data": {
+          "constant_pressure": "Constant pressure",
+          "proportional_pressure": "Proportional pressure",
+          "constant_curve": "Constant curve",
+          "constant_flow": "Constant flow"
+        },
+        "data_description": {
+          "constant_pressure": "The pump accepts {constant_pressure}; what it holds now is in brackets.",
+          "proportional_pressure": "The pump accepts {proportional_pressure}; what it holds now is in brackets.",
+          "constant_curve": "The pump accepts {constant_curve}; what it holds now is in brackets.",
+          "constant_flow": "The pump accepts {constant_flow}; what it holds now is in brackets."
         }
       }
+    },
+    "error": {
+      "cannot_read_pump": "Couldn't read the pump, so control stays as it was. Make sure the pump is powered and in range and the Grundfos GO app is disconnected, then try again.",
+      "control_not_supported": "This version can't change this kind of pump yet.",
+      "other_pump": "The pump that answered isn't the kind this entry was set up for. Use Reconfigure first."
     }
   },
   "entity": {
@@ -334,6 +374,63 @@
       },
       "min_flow_limiter": {
         "name": "Minimum flow limiter"
+      },
+      "flow_limiter_active": {
+        "name": "Flow limiter active"
+      }
+    },
+    "switch": {
+      "autonight": {
+        "name": "AutoNight"
+      },
+      "max_flow_limiter": {
+        "name": "Maximum flow limiter"
+      },
+      "min_flow_limiter": {
+        "name": "Minimum flow limiter"
+      }
+    },
+    "number": {
+      "max_flow_limit": {
+        "name": "Maximum flow limit"
+      },
+      "min_flow_limit": {
+        "name": "Minimum flow limit"
+      },
+      "constant_pressure_setpoint": {
+        "name": "Constant pressure setpoint"
+      },
+      "proportional_pressure_setpoint": {
+        "name": "Proportional pressure setpoint"
+      },
+      "constant_curve_setpoint": {
+        "name": "Constant curve setpoint"
+      },
+      "constant_flow_setpoint": {
+        "name": "Constant flow setpoint"
+      }
+    },
+    "select": {
+      "control_mode": {
+        "name": "Control mode",
+        "state": {
+          "constant_pressure": "Constant pressure",
+          "proportional_pressure": "Proportional pressure",
+          "constant_curve": "Constant curve",
+          "constant_flow": "Constant flow",
+          "pp_autoadapt": "Proportional pressure AUTOADAPT",
+          "cp_autoadapt": "Constant pressure AUTOADAPT",
+          "autoadapt_combined": "AUTOADAPT combined",
+          "temperature_range": "Temperature range"
+        }
+      }
+    },
+    "button": {
+      "start": {
+        "name": "Start"
+      },
+      "stop": {
+        "name": "Stop"
       }
     }
   },
@@ -373,6 +470,138 @@
     "unknown_data_version": {
       "title": "{name} sends data this version can't read",
       "description": "The pump answered its {object} in data version {received}; this version of the integration reads version {expected}. This usually follows a pump software update (pump software: {software}).\n\nThe sensors fed by that data show unknown; the others keep working (if the pump's flow and its power both come in unreadable data, the whole pump shows unavailable). Pairing again or restarting the Bluetooth proxy won't help.\n\nUpdate the integration if a newer version is out. If not, please open an issue and attach the pump's diagnostics: they hold the reply the pump sent.\n\nThis issue closes by itself once the pump's data can be read again."
+    },
+    "pump_stopped": {
+      "title": "{name} is stopped",
+      "description": "The pump is stopped and moves no water. It stays stopped after a power cut, so switching its power off and on doesn't start it.\n\nStart it with its Start button in Home Assistant, the buttons on its panel or the Grundfos GO app.\n\nThis notice closes by itself once a reading shows the pump running."
+    },
+    "pump_stopped_no_start": {
+      "title": "{name} is stopped",
+      "description": "The pump is stopped and moves no water. It stays stopped after a power cut, so switching its power off and on doesn't start it.\n\nStart it with the buttons on its panel or from the Grundfos GO app.\n\nThis notice closes by itself once a reading shows the pump running."
+    },
+    "below_minimum": {
+      "title": "{name} may be running below your minimum",
+      "description": "After a change from Home Assistant, the pump may be running below the lowest setpoint you allow. It may be moving too little water.\n\nCheck the pump now and set it from its panel if needed.\n\nThis notice closes by itself once a reading shows the pump at or above your minimum."
+    }
+  },
+  "selector": {
+    "control_mode": {
+      "options": {
+        "constant_pressure": "Constant pressure",
+        "proportional_pressure": "Proportional pressure",
+        "constant_curve": "Constant curve",
+        "constant_flow": "Constant flow",
+        "pp_autoadapt": "Proportional pressure AUTOADAPT",
+        "cp_autoadapt": "Constant pressure AUTOADAPT",
+        "autoadapt_combined": "AUTOADAPT combined",
+        "temperature_range": "Temperature range"
+      }
+    }
+  },
+  "exceptions": {
+    "not_running": {
+      "message": "{name} is being set up or shut down. Nothing was changed."
+    },
+    "control_off": {
+      "message": "Control of {name} is not allowed in its options. Nothing was changed."
+    },
+    "pairing": {
+      "message": "{name} is being paired. Nothing was changed."
+    },
+    "out_of_reach": {
+      "message": "{name} is switched off or out of range. Nothing was changed."
+    },
+    "must_read": {
+      "message": "{name} has to be read before it can be changed. Nothing was changed; try again after the next reading."
+    },
+    "replaced": {
+      "message": "A newer request for the same setting of {name} replaced this one. Nothing was changed by this one."
+    },
+    "other_pump": {
+      "message": "The pump that answered isn't the kind {name} was set up as. Nothing was changed; use Reconfigure."
+    },
+    "not_sent": {
+      "message": "{name} could not be reached, so nothing was changed: {reason}"
+    },
+    "rejected": {
+      "message": "{name} refused the change. Nothing was changed."
+    },
+    "partial": {
+      "message": "{name} changed its control mode but not the setpoint. It now runs {mode} at {setpoint}."
+    },
+    "below_minimum": {
+      "message": "{name} took a setpoint below your minimum. It now runs {mode} at {setpoint}. Check it now."
+    },
+    "unknown": {
+      "message": "The change was sent to {name} but could not be confirmed, so it may or may not have been made. Nothing else is sent until the pump has been read again."
+    },
+    "no_setpoint": {
+      "message": "That control mode of {name} chooses its own setpoint, so none can be given. Nothing was changed."
+    },
+    "refused_not_supported": {
+      "message": "{name} can't be changed that way by this version. Nothing was changed."
+    },
+    "refused_not_identified": {
+      "message": "{name} did not say which pump it is. Nothing was changed."
+    },
+    "refused_not_permitted": {
+      "message": "The options of {name} don't allow that. Nothing was changed."
+    },
+    "refused_below_minimum": {
+      "message": "{value} is below the minimum of {low} set in the options of {name}. Nothing was changed."
+    },
+    "refused_stored_below_minimum": {
+      "message": "{name} would run that control mode at its stored setpoint, {value}, which is below your minimum of {low}. Use the Set operation action to give a setpoint with the mode. Nothing was changed."
+    },
+    "refused_out_of_range": {
+      "message": "{value} is outside what {name} accepts, {low} to {high}. Nothing was changed."
+    },
+    "refused_no_range": {
+      "message": "{name} did not say which values it accepts. Nothing was changed."
+    },
+    "refused_past_flow_limiter": {
+      "message": "{value} is past a flow limiter of {name} that is on at {limit}. Nothing was changed."
+    },
+    "refused_limiters_cross": {
+      "message": "{value} conflicts with the other flow limiter of {name}, on at {limit}. Nothing was changed."
+    },
+    "refused_stopped": {
+      "message": "{name} is stopped. Start it first. Nothing was changed."
+    },
+    "refused_operation_mode": {
+      "message": "{name} is not in normal operation. Nothing was changed."
+    },
+    "refused_autonight": {
+      "message": "AutoNight controls {name} now. Nothing was changed."
+    },
+    "refused_control_source": {
+      "message": "Something else controls {name} now. Nothing was changed."
+    },
+    "refused_other_control_mode": {
+      "message": "{name} runs another control mode now, so the setpoint was not sent. Nothing was changed."
+    },
+    "refused_unexpected_data": {
+      "message": "{name} holds something this version doesn't know how to change. Nothing was changed."
+    }
+  },
+  "services": {
+    "set_operation": {
+      "name": "Set operation",
+      "description": "Selects a control mode of a pump, with its setpoint, in one change. Unlike the entities' actions, it fails when the pump can't be reached.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Pump",
+          "description": "The pump to change. Control has to be allowed in its options."
+        },
+        "mode": {
+          "name": "Control mode",
+          "description": "One of the modes chosen in the options."
+        },
+        "setpoint": {
+          "name": "Setpoint",
+          "description": "In metres for the pressure modes, rpm for constant curve and m³/h for constant flow. Without it, the pump runs the mode at the setpoint it has stored. The AUTOADAPT modes take none."
+        }
+      }
     }
   }
 }

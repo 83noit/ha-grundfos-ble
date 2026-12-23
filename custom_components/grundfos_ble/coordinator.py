@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 import contextlib
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -25,6 +25,7 @@ from homeassistant.components.bluetooth.active_update_coordinator import (
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import CALLBACK_TYPE, CoreState, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
@@ -45,6 +46,7 @@ from grundfos_ble import (
     Measurements,
     NotSupported,
     ObjectVersionError,
+    OperationMode,
     OperationState,
     PairingRequired,
     PairingUnsupported,
@@ -53,6 +55,11 @@ from grundfos_ble import (
     Statistics,
     Temperatures,
     UserSetpoint,
+    WriteFailed,
+    WriteOutcome,
+    WritePermissions,
+    WriteRefused,
+    WriteResult,
     parse_advertisement,
 )
 
@@ -86,22 +93,40 @@ from .const import (
     DOMAIN,
     FAILURES_BEFORE_UNAVAILABLE,
     FORGETFUL_PROXY_WINDOW,
+    ISSUE_BELOW_MINIMUM,
     ISSUE_PROXY_CANNOT_PAIR,
     ISSUE_PROXY_FORGETS_BOND,
+    ISSUE_STOPPED,
+    ISSUE_STOPPED_NO_START,
     ISSUE_UNKNOWN_DATA_VERSION,
     ISSUE_UNREACHABLE,
     ISSUES_URL,
+    LINK_TIMEOUT,
     MAX_PAIRING_FAILURES,
     MAX_SILENT_BACKOFF,
+    OPT_ALLOW_CONTROL,
     OPT_SCAN_INTERVAL,
     OUTAGE_ISSUE_AFTER,
     POLL_ADVERT_MAX_AGE,
     POLL_TIMEOUT,
+    READ_BACK_TIMEOUT,
     REAUTH_BACKOFF,
     RETRY_PAUSE,
     SOFTWARE_CHECK_INTERVAL,
     SOFTWARE_CHECK_RETRY,
     SOFTWARE_CHECK_TIMEOUT,
+    WRITE_TIMEOUT,
+)
+from .control import (
+    ControlFacts,
+    SetpointRange,
+    mode_name,
+    permissions_from,
+    read_limiter_range,
+    read_setpoint_ranges,
+    refusal,
+    runs_above_minimum,
+    show_setpoint,
 )
 from .redact import redact_address, scrub, scrub_scanners
 
@@ -165,6 +190,19 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         # Entries paired before 0.5.0b3 hold no family and type; all of them are an ALPHA2 GO
         # or an ALPHA HWR, which read the same objects.
         self.profile: Profile = found or alpha2go.ALPHA2_GO
+        # Reading an ALPHA HWR as an ALPHA2 GO is harmless and writing to it as one is not, so an
+        # entry that doesn't say which pump it is allows nothing. Turning control on finds out.
+        self.permissions = (
+            WritePermissions()
+            if found is None or not self.has(CAP_OPERATION)
+            else permissions_from(entry.options, found)
+        )
+        self.control_allowed = bool(
+            found is not None
+            and found.writes_enabled
+            and self.has(CAP_OPERATION)  # nothing is sent before it has been read
+            and entry.options.get(OPT_ALLOW_CONTROL)
+        )
         self.advertisement: Advertisement | None = None
         self.rssi: int | None = None
         self.source: str | None = None
@@ -183,8 +221,23 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         self._cancel_tick: CALLBACK_TYPE | None = None
         self._polling = False
         self._paused = False
-        self._idle = asyncio.Event()
-        self._idle.set()
+        self._closing = False
+        self._link = asyncio.Lock()
+        """Held by whatever is connected to the pump: a poll, a change or the options form."""
+        self._requests: dict[str, object] = {}
+        """Control -> the newest request waiting for the link."""
+        self._write_task: asyncio.Task[WriteResult] | None = None
+        self.must_read = True
+        """No change is sent until a poll has read what the pump runs: after start-up, after the
+        pump went away, and after a change until it has been read back."""
+        self._check_start = False
+        """A start was sent: the next reading has to show the pump at its owner's minimum."""
+        self.limiter_ranges: dict[str, tuple[float, float]] = {}
+        """Range of the ``max`` and ``min`` flow limiter in m³/h, once read."""
+        self.setpoint_ranges: dict[int, SetpointRange] = {}
+        """Range of each chosen mode's setpoint, once read. Its ``stored`` value may be old."""
+        self.last_write: dict[str, str] | None = None
+        """The last change and how it ended, for diagnostics."""
         self._poll_task: asyncio.Task[object] | None = None
         self._object_problems: set[str] = set()
         self._silent: dict[str, int] = {}
@@ -260,7 +313,10 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         super()._async_stop()
 
     async def async_stop_polling(self) -> None:
-        """Cancel a running poll, wait for it to end and drop any poll it queued."""
+        """Let a running change finish, cancel a running poll and drop whatever is waiting."""
+        self._closing = True
+        if self._write_task is not None and not self._write_task.done():
+            await asyncio.wait({self._write_task})
         task = self._poll_task
         if task is not None and not task.done():
             task.cancel()
@@ -268,11 +324,13 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
                 await asyncio.wait({task})
         self._debounced_poll.async_cancel()
 
-    async def async_wait_idle(self) -> None:
-        """Wait, at most one poll's length, for a running poll to finish."""
-        with contextlib.suppress(TimeoutError):
-            async with asyncio.timeout(POLL_TIMEOUT):
-                await self._idle.wait()
+    async def async_wait_idle(self) -> bool:
+        """Wait for whatever is connected to the pump to finish; False if it still isn't."""
+        try:
+            async with asyncio.timeout(LINK_TIMEOUT), self._link:
+                return True
+        except TimeoutError:
+            return False
 
     @callback
     def _async_tick(self, _now: datetime) -> None:
@@ -323,7 +381,9 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
     def _needs_poll(
         self, service_info: BluetoothServiceInfoBleak, seconds_since_last_poll: float | None
     ) -> bool:
-        if self._polling or self._paused or self.hass.state is not CoreState.running:
+        if self._polling or self._link.locked() or self._paused:
+            return False
+        if self.hass.state is not CoreState.running:
             return False
         if self.advertisement is not None and self.advertisement.button_pressed:
             return False  # someone is pairing; a poll now could take the window from them
@@ -346,6 +406,7 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
             self.logger.info("%s: the pump stopped advertising", self.entry.title)
             self._unavailable_logged = True
         self.data = PumpData()
+        self.must_read = True
         self.consecutive_failures = 0
         self._failing_since = None
 
@@ -370,10 +431,18 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         super()._async_handle_bluetooth_event(service_info, change)
 
     async def _async_poll_pump(self, service_info: BluetoothServiceInfoBleak) -> PumpData:
-        self.poll_count += 1
         self._polling = True
-        self._idle.clear()
         self._poll_task = asyncio.current_task()
+        try:
+            async with self._link:
+                return await self._async_poll_now(service_info)
+        finally:
+            self._polling = False
+            self._poll_task = None
+
+    async def _async_poll_now(self, service_info: BluetoothServiceInfoBleak) -> PumpData:
+        """Read the pump, holding the link."""
+        self.poll_count += 1
         try:
             async with asyncio.timeout(POLL_TIMEOUT):
                 data = await self._async_attempt(service_info, retry=True)
@@ -385,21 +454,15 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
             self._reset_pairing_evidence()
             self._record_failure(err)
             return self.data
-        finally:
-            self._polling = False
-            self._poll_task = None
-            self._idle.set()
 
-    async def _async_attempt(
-        self, service_info: BluetoothServiceInfoBleak, *, retry: bool
-    ) -> PumpData | None:
-        """Run one connection; None means "try once more on a fresh link"."""
-        self.version_errors = []
-        device = (
-            bluetooth.async_ble_device_from_address(self.hass, self.address, connectable=True)
-            or service_info.device
-        )
-        transport = BleTransport(
+    def _transport(self, fallback: BluetoothServiceInfoBleak | None = None) -> BleTransport:
+        """Return an unconnected transport to the pump."""
+        device = bluetooth.async_ble_device_from_address(self.hass, self.address, connectable=True)
+        if device is None and fallback is not None:
+            device = fallback.device
+        if device is None:
+            raise GrundfosConnectionError("no Bluetooth proxy that can connect hears the pump")
+        return BleTransport(
             device,
             name=self.entry.title,
             max_attempts=2,
@@ -407,6 +470,13 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
                 self.hass, self.address, connectable=True
             ),
         )
+
+    async def _async_attempt(
+        self, service_info: BluetoothServiceInfoBleak, *, retry: bool
+    ) -> PumpData | None:
+        """Run one connection; None means "try once more on a fresh link"."""
+        self.version_errors = []
+        transport = self._transport(service_info)
         pump = GrundfosPump(transport, self.profile)
         started = time.monotonic()
         try:
@@ -443,7 +513,6 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
                 (direction, frame.hex(" ")) for direction, frame in transport.last_frames
             ]
             await transport.disconnect()
-        self.last_read = data.read
         self.last_poll_seconds = round(time.monotonic() - started, 2)
         self.last_poll_source = transport.last_source
         self.logger.debug(
@@ -453,9 +522,288 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
             self.last_poll_seconds,
             ", ".join(sorted(data.read)) or "measurements only",
         )
+        self._accept(data)
+        return data
+
+    def _accept(self, data: PumpData) -> None:
+        """Take note of a good reading, from a poll or right after a change."""
+        self.last_read = data.read
         self._record_success()
         self._update_version_issue()
-        return data
+        if data.operation is not None:
+            self.must_read = False
+            self._update_stopped_issue(data.operation)
+            stored = None if data.stored_setpoint is None else data.stored_setpoint.setpoint
+            above = runs_above_minimum(data.operation, stored, self.permissions)
+            running = data.operation.operation_mode == OperationMode.AUTO
+            if self._check_start and running and not above:
+                self._raise_below_minimum()
+            self._check_start = False
+            if above:
+                ir.async_delete_issue(
+                    self.hass, DOMAIN, f"{ISSUE_BELOW_MINIMUM}_{self.entry.entry_id}"
+                )
+
+    # -- changing the pump ---------------------------------------------------------------------
+
+    def _require_possible(self) -> None:
+        """Raise unless a change could be sent once the link is free."""
+        if self._closing or self.hass.state is not CoreState.running:
+            raise self._error("not_running")
+        if not self.control_allowed:
+            raise self._error("control_off")
+        if self._paused:
+            raise self._error("pairing")
+        if not self.advertising:
+            raise self._error("out_of_reach")
+
+    def _require_ready(self) -> None:
+        """Raise unless a change may be sent now."""
+        self._require_possible()
+        if self.must_read:
+            raise self._error("must_read")
+
+    def _error(self, key: str, **placeholders: str) -> HomeAssistantError:
+        return HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key=key,
+            translation_placeholders={"name": self.entry.title, **placeholders},
+        )
+
+    async def async_write(
+        self,
+        control: str,
+        change: Callable[[GrundfosPump], Awaitable[WriteResult]],
+        *,
+        mode: ControlMode | None = None,
+        starts: bool = False,
+    ) -> WriteResult:
+        """Send one change, read the pump back and return how it ended.
+
+        ``mode`` is the control mode that a mode or setpoint change is about. ``starts`` says that
+        it starts the pump, which the library does at whatever setpoint the pump has stored.
+
+        It waits for a poll or another change to finish. Of several requests waiting for one
+        ``control`` only the newest is sent. A request given up while it waits is never sent; once
+        it has the link it runs to its end, whatever happens to its caller.
+        """
+        self._require_possible()
+        request = object()
+        self._requests[control] = request
+        await self._link.acquire()
+        try:
+            self._claim(control, request)
+            task = self.hass.async_create_task(
+                self._async_write_now(control, change, mode, starts),
+                f"{DOMAIN} change",
+                eager_start=False,
+            )
+        except BaseException:
+            self._link.release()
+            raise
+        self._write_task = task
+        task.add_done_callback(self._write_done)
+        return await asyncio.shield(task)
+
+    def _claim(self, control: str, request: object) -> None:
+        """Take ``request``'s turn; raise if a newer one replaced it or things changed meanwhile."""
+        if self._requests.get(control) is not request:
+            raise self._error("replaced")
+        del self._requests[control]
+        self._require_ready()
+
+    @callback
+    def _write_done(self, task: asyncio.Task[WriteResult]) -> None:
+        self._write_task = None
+        self._link.release()
+        if not task.cancelled():
+            task.exception()  # seen, even when the caller has gone
+
+    async def _async_write_now(
+        self,
+        control: str,
+        change: Callable[[GrundfosPump], Awaitable[WriteResult]],
+        mode: ControlMode | None,
+        starts: bool,
+    ) -> WriteResult:
+        """Connect, make sure which pump this is, send the change once and read back."""
+        transport: BleTransport | None = None
+        maybe_sent = False
+        try:
+            transport = self._transport()
+            # Without a profile the library writes nothing until the pump has said what it is.
+            pump = GrundfosPump(transport, permissions=self.permissions)
+            await transport.connect()
+            identity = await pump.read_identity(strings=False)
+            if identity.profile is not self.profile:
+                raise self._error("other_pump")
+            try:
+                maybe_sent = True
+                async with asyncio.timeout(WRITE_TIMEOUT):
+                    result = await change(pump)
+            except WriteFailed as err:
+                if err.may_be_below_minimum:
+                    self._raise_below_minimum()  # the reading below may close it again
+                raise
+            except GrundfosError:
+                maybe_sent = False  # the library's promise: nothing was sent
+                raise
+            except BaseException:
+                if mode is not None:
+                    self._raise_below_minimum()  # cut off: only a reading can tell
+                raise
+            finally:
+                self._check_start = starts and maybe_sent
+                await self._async_read_back(pump, sent=maybe_sent)
+        except WriteFailed as err:
+            self._note_write(control, str(err.outcome), err)
+            raise self._write_error(err) from err
+        except (WriteRefused, NotSupported) as err:
+            self._note_write(control, "refused", err)
+            # A flow limit is in the same units as constant flow's setpoint.
+            key, values = refusal(err, ControlMode.CONSTANT_FLOW if mode is None else mode)
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key=key,
+                translation_placeholders={"name": self.entry.title, **values},
+            ) from err
+        except (GrundfosError, BleakError, TimeoutError) as err:
+            self._note_write(control, str(WriteOutcome.UNKNOWN) if maybe_sent else "not sent", err)
+            if maybe_sent:
+                raise self._error("unknown") from err
+            raise self._error("not_sent", reason=scrub(str(err)) or type(err).__name__) from err
+        finally:
+            if transport is not None:
+                self.last_frames = [
+                    (direction, frame.hex(" ")) for direction, frame in transport.last_frames
+                ]
+                await transport.disconnect()
+        self._note_write(control, str(result.outcome), None)
+        if result.control_source_changed:
+            self.logger.warning(
+                "%s: changing %s also changed what controls the pump", self.entry.title, control
+            )
+        return result
+
+    def _write_error(self, err: WriteFailed) -> HomeAssistantError:
+        keys = {
+            WriteOutcome.REJECTED: "rejected",
+            WriteOutcome.PARTIAL: "partial",
+            WriteOutcome.ADJUSTED: "below_minimum",
+        }
+        operation = err.operation if self.must_read else self.data.operation
+        return self._error(
+            keys.get(err.outcome, "unknown"),
+            mode="?" if operation is None else _mode_text(operation.control_mode),
+            setpoint="?"
+            if operation is None
+            else show_setpoint(operation.control_mode, operation.setpoint),
+        )
+
+    def _raise_below_minimum(self) -> None:
+        """Keep a notice until a reading shows the pump at or above its owner's minimum."""
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            f"{ISSUE_BELOW_MINIMUM}_{self.entry.entry_id}",
+            is_fixable=False,
+            is_persistent=True,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key=ISSUE_BELOW_MINIMUM,
+            translation_placeholders={"name": self.entry.title},
+        )
+
+    def _note_write(self, control: str, outcome: str, err: BaseException | None) -> None:
+        """Log how a change ended and keep it for diagnostics."""
+        self.last_write = {
+            "control": control,
+            "outcome": outcome,
+            "error": "" if err is None else f"{type(err).__name__}: {err}",
+        }
+        good = outcome in (WriteOutcome.APPLIED, WriteOutcome.UNCHANGED)
+        self.logger.log(
+            logging.INFO if good else logging.WARNING,
+            "%s: changing %s: %s%s",
+            self.entry.title,
+            control,
+            outcome,
+            "" if err is None else f" ({scrub(str(err)) or type(err).__name__})",
+        )
+
+    async def _async_read_back(self, pump: GrundfosPump, *, sent: bool) -> None:
+        """Read the pump after a change, on the same link if it still stands.
+
+        If something was ``sent`` and the reading doesn't show what the pump runs, nothing more is
+        sent until a poll does. The controls keep showing the last reading until then.
+        """
+        self.version_errors = []
+        data: PumpData | None = None
+        try:
+            async with asyncio.timeout(READ_BACK_TIMEOUT):
+                if not pump.transport.is_connected:
+                    await pump.transport.connect()
+                data = await self._read(pump)
+        except (GrundfosError, BleakError, TimeoutError) as err:
+            self.logger.debug(
+                "%s: could not read back: %s",
+                self.entry.title,
+                scrub(str(err)) or type(err).__name__,
+            )
+        else:
+            self.data = data
+            self._last_poll = monotonic_time_coarse()
+            self._accept(data)
+        finally:
+            if data is None or data.operation is None:
+                self.must_read = self.must_read or sent
+                self._skip_until.pop(CAP_OPERATION, None)
+                self._last_poll = None  # poll at the next chance
+        self.async_update_listeners()
+
+    @contextlib.asynccontextmanager
+    async def _async_connected(self) -> AsyncIterator[GrundfosPump]:
+        """Hold the link and connect, for reads outside the polls; permits no writes."""
+        async with self._link:
+            if self._closing or self._paused:
+                raise GrundfosConnectionError("the pump is being set up or paired")
+            transport = self._transport()
+            try:
+                await transport.connect()
+                yield GrundfosPump(transport)
+            finally:
+                await transport.disconnect()
+
+    async def async_read_control_facts(self) -> ControlFacts | None:
+        """Ask the pump what it is and its setpoint ranges; None for a pump without a profile."""
+        async with asyncio.timeout(2 * POLL_TIMEOUT), self._async_connected() as pump:
+            identity = await pump.read_identity(strings=False)
+            if identity.profile is None or identity.family is None or identity.type is None:
+                return None
+            ranges: dict[int, SetpointRange] = {}
+            if identity.profile.writes_enabled:
+                await pump.read_operation()  # without it nothing could ever be sent
+                ranges = await read_setpoint_ranges(pump)
+            return ControlFacts(identity.family, identity.type, identity.profile, ranges)
+
+    def _update_stopped_issue(self, operation: OperationState) -> None:
+        """Keep a repair notice for as long as a pump under control is stopped.
+
+        It outlives restarts and power cuts, as the stop does; only a reading closes it.
+        """
+        issue_id = f"{ISSUE_STOPPED}_{self.entry.entry_id}"
+        if not self.control_allowed or operation.operation_mode != OperationMode.STOP:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            is_persistent=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_STOPPED if self.permissions.start else ISSUE_STOPPED_NO_START,
+            translation_placeholders={"name": self.entry.title},
+        )
 
     async def _read(self, pump: GrundfosPump) -> PumpData:
         """Read the measurements, then whatever optional objects can be had.
@@ -537,12 +885,51 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
                 self._note_object_problem(key, err)
             else:
                 read.update(capabilities)
-                if self._silent.pop(key, None) is not None:
-                    self._skip_until.pop(key, None)
-                    self.logger.info("%s: %s answers again", self.entry.title, key)
+                self._note_answer(key)
         data.read = frozenset(read)
+        await self._read_setpoint_ranges(pump)
+        await self._read_limiter_ranges(pump)
         await self._check_software(pump)
         return data
+
+    async def _read_setpoint_ranges(self, pump: GrundfosPump) -> None:
+        """Read the range of each chosen mode's setpoint once."""
+        for mode, minimum in self.permissions.modes.items():
+            if minimum is None or mode in self.setpoint_ranges:
+                continue
+            async with self._optional_range(pump, f"{mode_name(mode)}_range") as wanted:
+                if wanted:
+                    self.setpoint_ranges.update(await read_setpoint_ranges(pump, {mode}))
+
+    @contextlib.asynccontextmanager
+    async def _optional_range(self, pump: GrundfosPump, key: str) -> AsyncIterator[bool]:
+        """Yield whether to read ``key`` now; one that stays silent is skipped for a while.
+
+        A silent object closes the link, so what comes after it waits for the next poll.
+        """
+        if not pump.transport.is_connected or self.poll_count < self._skip_until.get(key, 0):
+            yield False
+            return
+        try:
+            yield True
+        except RequestTimeout:
+            self._note_silence(key)
+        except GrundfosError as err:
+            self.logger.debug("%s: no %s: %s", self.entry.title, key, scrub(str(err)))
+        else:
+            self._note_answer(key)
+
+    async def _read_limiter_ranges(self, pump: GrundfosPump) -> None:
+        """Read each flow limiter's range once, when the owner lets them be changed."""
+        if not self.permissions.flow_limiters:
+            return
+        for name in ("max", "min"):
+            if name in self.limiter_ranges:
+                continue
+            async with self._optional_range(pump, f"{name}_flow_limiter_range") as wanted:
+                found = await read_limiter_range(pump, name) if wanted else None
+                if found is not None:
+                    self.limiter_ranges[name] = found
 
     async def _check_software(self, pump: GrundfosPump) -> None:
         """Re-read the pump's software versions when due, and record a change.
@@ -634,8 +1021,14 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
             parts.get("process_values", b""), parts.get("motor_state", b""), pump.profile
         )
 
+    def _note_answer(self, key: str) -> None:
+        """Read an object at every poll again once it has answered."""
+        if self._silent.pop(key, None) is not None:
+            self._skip_until.pop(key, None)
+            self.logger.info("%s: %s answers again", self.entry.title, key)
+
     def _note_silence(self, key: str) -> None:
-        """Skip an object that went silent on a fresh link for 1, 2, 4 ... 32 polls."""
+        """Skip an object that went silent for 1, 2, 4 ... 32 polls."""
         count = self._silent.get(key, 0) + 1
         self._silent[key] = count
         skip = min(2 ** (count - 1), MAX_SILENT_BACKOFF)
@@ -851,6 +1244,13 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         self._reset_pairing_evidence()
         if self.reauth_raised:
             self._close_open_reauth()
+
+
+def _mode_text(mode: int) -> str:
+    try:
+        return mode_name(mode).replace("_", " ")
+    except ValueError:
+        return str(mode)
 
 
 def accepted_versions(err: ObjectVersionError) -> tuple[int, ...]:

@@ -305,10 +305,10 @@ async def test_unload_cancels_a_running_poll_and_raises_no_reauth(
         coordinator = config_entry_basic.runtime_data
         proxy.inject()
         await asyncio.wait_for(started.wait(), 5)
-        assert not coordinator._idle.is_set()
+        assert coordinator._link.locked()
         assert await hass.config_entries.async_unload(config_entry_basic.entry_id)
         await hass.async_block_till_done()
-    assert coordinator._idle.is_set()
+    assert not coordinator._link.locked()
     coordinator._raise_reauth("late")
     assert not coordinator.reauth_raised
     assert _reauth_flows(hass) == []

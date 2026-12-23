@@ -26,6 +26,16 @@ DEFAULT_SCAN_INTERVAL: Final = 60
 MIN_SCAN_INTERVAL: Final = 15
 MAX_SCAN_INTERVAL: Final = 600
 
+OPT_ALLOW_CONTROL: Final = "allow_control"
+"""Nothing on the pump can be changed without this; absent (off) until the owner turns it on."""
+OPT_MODES: Final = "control_modes"
+"""Names of the control modes Home Assistant may select."""
+OPT_MINIMUMS: Final = "minimum_setpoints"
+"""Lowest setpoint per control mode name, in metres, rpm or m³/h."""
+OPT_ALLOW_FLOW_LIMITERS: Final = "allow_flow_limiters"
+OPT_ALLOW_AUTONIGHT: Final = "allow_autonight"
+OPT_ALLOW_STOP: Final = "allow_stop"
+
 BUTTON_WAIT_TIMEOUT: Final = 60.0
 """Seconds the pairing step waits for the pump's Bluetooth button."""
 BUTTON_FLAG_MAX_AGE: Final = 1.0
@@ -56,6 +66,13 @@ POLL_ADVERT_MAX_AGE: Final = 20.0
 The pump advertises every ~8 s, so an advert this old most likely means it lost power (a
 thermostat or timer cut it); polling then only adds a failure against the proxy. The pump is
 declared gone later, after ADVERT_STALE_SECONDS."""
+WRITE_TIMEOUT: Final = 120.0
+"""Upper bound on one change once connected. A change confirms itself well inside it; one that is
+cut off counts as unknown."""
+READ_BACK_TIMEOUT: Final = 40.0
+LINK_TIMEOUT: Final = 240.0
+"""How long pairing waits for the link: longer than a change with its read-back may hold it."""
+"""Most seconds spent reading the pump right after a change, a reconnection included."""
 FAILURES_BEFORE_UNAVAILABLE: Final = 3
 """Consecutive failed polls before entities report unavailable (one or two misses are noise)."""
 FORGETFUL_PROXY_WINDOW: Final = 1800.0
@@ -80,6 +97,10 @@ ISSUE_UNREACHABLE: Final = "unreachable"
 ISSUE_COLLECT_ONLY: Final = "collect_only"
 ISSUE_NOW_SUPPORTED: Final = "now_supported"
 ISSUE_UNKNOWN_DATA_VERSION: Final = "unknown_data_version"
+ISSUE_STOPPED: Final = "pump_stopped"
+ISSUE_STOPPED_NO_START: Final = "pump_stopped_no_start"
+"""The same notice's text for a pump this release can't start."""
+ISSUE_BELOW_MINIMUM: Final = "below_minimum"
 ISSUES_URL: Final = "https://github.com/83noit/ha-grundfos-ble/issues"
 NEW_PUMP_URL: Final = "https://github.com/83noit/ha-grundfos-ble/blob/main/docs/new-pump.md"
 

@@ -8,8 +8,10 @@ from bleak_retry_connector import close_stale_connections_by_address
 from homeassistant.components import bluetooth
 from homeassistant.const import CONF_ADDRESS, Platform
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.typing import ConfigType
 
 from grundfos_ble import profile_for
 
@@ -18,16 +20,35 @@ from .const import (
     CONF_FAMILY,
     CONF_TYPE,
     DOMAIN,
+    ISSUE_BELOW_MINIMUM,
     ISSUE_COLLECT_ONLY,
     ISSUE_NOW_SUPPORTED,
+    ISSUE_STOPPED,
     ISSUE_UNKNOWN_DATA_VERSION,
     NEW_PUMP_URL,
 )
 from .coordinator import GrundfosConfigEntry, GrundfosCoordinator
+from .services import async_setup_services
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR]
+PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.NUMBER,
+    Platform.SELECT,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
+
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the action."""
+    async_setup_services(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: GrundfosConfigEntry) -> bool:
@@ -46,6 +67,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: GrundfosConfigEntry) -> 
     await er.async_migrate_entries(hass, entry.entry_id, _migrate_unique_id)
     coordinator = GrundfosCoordinator(hass, _LOGGER, entry)
     entry.runtime_data = coordinator
+    if not coordinator.control_allowed:
+        _async_forget_notices(hass, entry)
     entry.async_on_unload(coordinator.async_start())
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
@@ -69,6 +92,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: GrundfosConfigEntry) ->
     """Offer the pump for discovery again once its entry is gone."""
     ir.async_delete_issue(hass, DOMAIN, _collect_issue_id(entry))
     ir.async_delete_issue(hass, DOMAIN, f"{ISSUE_UNKNOWN_DATA_VERSION}_{entry.entry_id}")
+    _async_forget_notices(hass, entry)
     bluetooth.async_rediscover_address(hass, entry.data[CONF_ADDRESS])
 
 
@@ -78,6 +102,13 @@ def _migrate_unique_id(entity: er.RegistryEntry) -> dict[str, str] | None:
     if entity.unique_id.endswith("_shaft_power"):
         return {"new_unique_id": entity.unique_id.removesuffix("_shaft_power") + "_dc_power"}
     return None
+
+
+@callback
+def _async_forget_notices(hass: HomeAssistant, entry: GrundfosConfigEntry) -> None:
+    """Remove the notices that belong to control, which otherwise only a reading closes."""
+    for issue in (ISSUE_STOPPED, ISSUE_BELOW_MINIMUM):
+        ir.async_delete_issue(hass, DOMAIN, f"{issue}_{entry.entry_id}")
 
 
 def _collect_issue_id(entry: GrundfosConfigEntry) -> str:

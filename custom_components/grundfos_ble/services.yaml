@@ -1,0 +1,28 @@
+set_operation:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: grundfos_ble
+    mode:
+      required: true
+      selector:
+        select:
+          translation_key: control_mode
+          options:
+            - constant_pressure
+            - proportional_pressure
+            - constant_curve
+            - constant_flow
+            - pp_autoadapt
+            - cp_autoadapt
+            - autoadapt_combined
+            - temperature_range
+    setpoint:
+      selector:
+        number:
+          min: 0
+          max: 10000
+          step: any
+          mode: box

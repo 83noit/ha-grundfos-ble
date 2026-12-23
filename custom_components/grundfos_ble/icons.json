@@ -68,7 +68,62 @@
       },
       "min_flow_limiter": {
         "default": "mdi:speedometer-medium"
+      },
+      "flow_limiter_active": {
+        "default": "mdi:car-speed-limiter"
       }
+    },
+    "switch": {
+      "autonight": {
+        "default": "mdi:weather-night",
+        "state": {
+          "off": "mdi:weather-night-partly-cloudy"
+        }
+      },
+      "max_flow_limiter": {
+        "default": "mdi:speedometer-slow"
+      },
+      "min_flow_limiter": {
+        "default": "mdi:speedometer-medium"
+      }
+    },
+    "number": {
+      "max_flow_limit": {
+        "default": "mdi:arrow-collapse-down"
+      },
+      "min_flow_limit": {
+        "default": "mdi:arrow-collapse-up"
+      },
+      "constant_pressure_setpoint": {
+        "default": "mdi:target"
+      },
+      "proportional_pressure_setpoint": {
+        "default": "mdi:target"
+      },
+      "constant_curve_setpoint": {
+        "default": "mdi:target"
+      },
+      "constant_flow_setpoint": {
+        "default": "mdi:target"
+      }
+    },
+    "select": {
+      "control_mode": {
+        "default": "mdi:tune-variant"
+      }
+    },
+    "button": {
+      "start": {
+        "default": "mdi:play"
+      },
+      "stop": {
+        "default": "mdi:stop"
+      }
+    }
+  },
+  "services": {
+    "set_operation": {
+      "service": "mdi:tune-variant"
     }
   }
 }
