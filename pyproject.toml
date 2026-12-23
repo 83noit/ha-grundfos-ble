@@ -10,7 +10,7 @@ dependencies = []
 [dependency-groups]
 dev = [
     "pytest-homeassistant>=2026.11.1",
-    "grundfos-ble==0.7.0",
+    "grundfos-ble==0.8.0b2",
     "ble-bond>=1.2.0,<2",
     "pytest-cov>=7",
     # Requirements of the core bluetooth/usb components the tests load
