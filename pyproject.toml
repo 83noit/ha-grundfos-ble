@@ -9,7 +9,8 @@ dependencies = []
 
 [dependency-groups]
 dev = [
-    "pytest-homeassistant>=2026.11.1",
+    # The extra holds habluetooth, bluetooth-auto-recovery and others at Home Assistant's versions
+    "pytest-homeassistant[bluetooth]>=2026.11.1",
     "grundfos-ble==0.8.0b3",
     "ble-bond>=1.2.0,<2",
     "pytest-cov>=7",
