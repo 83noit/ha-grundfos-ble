@@ -6,13 +6,19 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.6.0b3] - 2026-12-27
+
+Beta: steadier Bluetooth connections, above all with several pumps or a slow proxy. What Home
+Assistant can control is as in 0.6.0b2. Needs grundfos-ble 0.8.0b3. Only tried against simulated
+pumps so far. Several of these problems were first found and solved in rvdbijl's fork.
+
 ### Added
 
 - The integration now tells Home Assistant and HACS its categories (climate and water) and that it
   connects over Bluetooth.
-- Pumps that share a proxy take turns at the Bluetooth connection instead of competing for it. A pump that
-  hangs holds the others up for 20 seconds at most, a change goes ahead of waiting readings, and
-  readings wait while a pump nearby is being paired.
+- Pumps that share a proxy take turns at the Bluetooth connection instead of competing for it. A
+  pump that hangs holds the others up for 20 seconds at most, a change goes ahead of waiting
+  readings, and readings wait while a pump nearby is being paired.
 
 - The diagnostics give the interval between readings that applies now, which is longer while the pump
   has to be paired again.
@@ -31,6 +37,9 @@ Notable changes, newest first. The format follows
   change that may have reached the pump is still never sent again.
 - A pump that keeps announcing a button press long after it is read again. Polling now pauses for ten
   seconds after a press, not for as long as the pump announces it.
+- Readings that a slow proxy delivers in pieces more than half a second apart are no longer lost.
+- A reading whose connection drops while it is being set up is tried once more straight away.
+- Pairing no longer removes a local adapter's bond on account of a button press it didn't see happen.
 
 ## [0.6.0b2] - 2026-12-23
 
@@ -396,7 +405,8 @@ Beta, for testing on real hardware before 0.2.0. Needs grundfos-ble 0.2.0.
 - First public release: reads a Grundfos ALPHA2 GO over Bluetooth LE through an ESPHome
   Bluetooth proxy. Read-only.
 
-[Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.6.0b3...HEAD
+[0.6.0b3]: https://github.com/83noit/ha-grundfos-ble/compare/v0.6.0b2...v0.6.0b3
 [0.6.0b2]: https://github.com/83noit/ha-grundfos-ble/compare/v0.6.0b1...v0.6.0b2
 [0.6.0b1]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0...v0.6.0b1
 [0.5.0]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0b4...v0.5.0
