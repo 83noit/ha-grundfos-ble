@@ -43,6 +43,10 @@ BUTTON_FLAG_MAX_AGE: Final = 1.0
 BUTTON_WINDOW: Final = 4.0
 """Seconds the pump shows the button flag after a press; it accepts pairing inside that."""
 PAIR_CONNECT_TIMEOUT: Final = 5.0
+BUTTON_HOLD: Final = 10.0
+"""Seconds polling leaves the pump alone after a button press, for whoever is pairing with it.
+
+Not for as long as the pump shows the flag: some keep it up long after the press."""
 CAPTURE_TIMEOUT: Final = 60.0
 """Most seconds spent recording an unsupported pump while pairing; what was recorded is kept."""
 

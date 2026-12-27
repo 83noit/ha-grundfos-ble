@@ -25,6 +25,7 @@ from pytest_homeassistant.common import (
 
 from custom_components.grundfos_ble.const import (
     ADVERT_STALE_SECONDS,
+    BUTTON_HOLD,
     DOMAIN,
     FAILURES_BEFORE_UNAVAILABLE,
     MAX_PAIRING_FAILURES,
@@ -40,6 +41,7 @@ from .conftest import (
     SERVICE_DATA_BUTTON,
     FakeProxyScanner,
     ReplayTransport,
+    service_info,
 )
 
 
@@ -560,6 +562,69 @@ async def test_polling_waits_for_pairing_and_for_a_pressed_button(
     proxy.inject(service_data=SERVICE_DATA_BUTTON)
     await hass.async_block_till_done()
     assert not coordinator._needs_poll(info, 120)
+
+
+async def test_a_button_flag_that_stays_on_holds_polling_only_for_a_while(
+    hass: HomeAssistant,
+    config_entry_basic: MockConfigEntry,
+    proxy: FakeProxyScanner,
+    replay_transport_factory: Callable[..., Any],
+) -> None:
+    """Some pumps keep the flag up long after a press; they still have to be read."""
+    now = monotonic_time_coarse()
+    clock = patch("custom_components.grundfos_ble.coordinator.monotonic_time_coarse")
+    with patch(COORDINATOR_TRANSPORT, side_effect=replay_transport_factory), clock as time_now:
+        time_now.return_value = now
+        coordinator = await _loaded(hass, config_entry_basic, proxy)
+
+        def due(after: float) -> bool:
+            """Whether a poll would start ``after`` seconds from now, with a fresh advert."""
+            time_now.return_value = now + after
+            return bool(coordinator._needs_poll(service_info(time=now + after), 120))
+
+        assert due(0)
+        proxy.inject(service_data=SERVICE_DATA_BUTTON, at=now)
+        await hass.async_block_till_done()
+        assert not due(0)
+        assert not due(BUTTON_HOLD - 1)
+        # Another change in the advert, the flag still on: not a new press.
+        proxy.inject(service_data=SERVICE_DATA_BUTTON, name="Renamed", at=now + BUTTON_HOLD - 1)
+        await hass.async_block_till_done()
+        assert due(BUTTON_HOLD + 1)
+
+        # The flag goes off and on again: a new press, held again.
+        proxy.inject(at=now + 20)
+        proxy.inject(service_data=SERVICE_DATA_BUTTON, at=now + 21)
+        await hass.async_block_till_done()
+        assert not due(22)
+        assert due(21 + BUTTON_HOLD + 1)
+
+        # So is a flag that shows when the pump comes back after a power cut.
+        coordinator._async_forget_data()
+        info = service_info(SERVICE_DATA_BUTTON, time=now + 40)
+        coordinator._async_handle_bluetooth_event(info, bluetooth.BluetoothChange.ADVERTISEMENT)
+        assert not due(41)
+
+
+async def test_a_pump_whose_button_flag_never_clears_is_read(
+    hass: HomeAssistant,
+    config_entry_basic: MockConfigEntry,
+    proxy: FakeProxyScanner,
+    replay_transport_factory: Callable[..., Any],
+) -> None:
+    config_entry_basic.add_to_hass(hass)
+    with patch(COORDINATOR_TRANSPORT, side_effect=replay_transport_factory):
+        assert await hass.config_entries.async_setup(config_entry_basic.entry_id)
+        await hass.async_block_till_done()
+        coordinator = config_entry_basic.runtime_data
+        proxy.inject(service_data=SERVICE_DATA_BUTTON)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert coordinator.poll_count == 0
+        coordinator._pressed_at -= BUTTON_HOLD
+        async_fire_time_changed(hass, utcnow() + timedelta(seconds=6))
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert coordinator.poll_count == 1
+    assert coordinator.connected
 
 
 async def test_stale_adverts_clear_the_readings(

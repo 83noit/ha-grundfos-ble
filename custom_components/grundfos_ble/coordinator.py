@@ -71,6 +71,7 @@ from grundfos_ble.registry.base import Profile
 
 from .const import (
     ADVERT_STALE_SECONDS,
+    BUTTON_HOLD,
     CAP_ALARMS,
     CAP_AUTONIGHT,
     CAP_ENERGY,
@@ -204,6 +205,8 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
             and entry.options.get(OPT_ALLOW_CONTROL)
         )
         self.advertisement: Advertisement | None = None
+        self._pressed_at: float | None = None
+        """When the button flag now showing was first seen; None while it is off."""
         self.rssi: int | None = None
         self.source: str | None = None
         self.poll_count = 0
@@ -385,7 +388,10 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
             return False
         if self.hass.state is not CoreState.running:
             return False
-        if self.advertisement is not None and self.advertisement.button_pressed:
+        if (
+            self._pressed_at is not None
+            and monotonic_time_coarse() - self._pressed_at < BUTTON_HOLD
+        ):
             return False  # someone is pairing; a poll now could take the window from them
         interval = REAUTH_BACKOFF if self.reauth_raised else self.scan_interval
         if seconds_since_last_poll is not None and seconds_since_last_poll < interval:
@@ -407,6 +413,7 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
             self._unavailable_logged = True
         self.data = PumpData()
         self.must_read = True
+        self._pressed_at = None  # a flag showing when the pump is back is a new press
         self.consecutive_failures = 0
         self._failing_since = None
 
@@ -425,6 +432,10 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         )
         if advertisement is not None:
             self.advertisement = advertisement
+            if not advertisement.button_pressed:
+                self._pressed_at = None
+            elif self._pressed_at is None:
+                self._pressed_at = service_info.time
         self.rssi = service_info.rssi
         self.source = service_info.source
         self.advertising = True

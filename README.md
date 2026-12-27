@@ -86,8 +86,8 @@ The pairing (the bond) is stored **on the proxy that paired**. That means:
 - While the Grundfos GO app is connected, the pump stops advertising, so Home Assistant shows it
   as unavailable. It comes back about a minute after the app disconnects. Use *Disconnect* in
   the app rather than just closing it. While Home Assistant is connected (a few seconds per
-  reading), the app has to wait. Polling pauses whenever the pump announces a button press, so
-  it doesn't steal the pairing window from the app.
+  reading), the app has to wait. Polling pauses for ten seconds when the pump announces a button
+  press, so it doesn't steal the pairing window from the app.
 
 ## Entities
 
