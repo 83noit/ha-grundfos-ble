@@ -34,7 +34,7 @@
       }
     },
     "progress": {
-      "pair": "Press the Bluetooth button on {name} now. Waiting up to a minute for the pump to open its pairing window, then connecting."
+      "pair": "Press the Bluetooth button on {name} now. Waiting up to a minute for a press, then connecting. If this screen is still here ten seconds after you pressed it, press it again."
     },
     "error": {
       "no_connectable_proxy": "No Bluetooth proxy that can make connections hears this pump. An ESPHome proxy with active connections enabled is needed within a few metres of the pump; Shelly devices only listen.",

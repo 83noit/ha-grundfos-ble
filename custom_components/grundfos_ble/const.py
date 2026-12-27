@@ -37,7 +37,7 @@ OPT_ALLOW_AUTONIGHT: Final = "allow_autonight"
 OPT_ALLOW_STOP: Final = "allow_stop"
 
 BUTTON_WAIT_TIMEOUT: Final = 60.0
-"""Seconds the pairing step waits for the pump's Bluetooth button."""
+"""Seconds the pairing step waits for a press of the pump's Bluetooth button that works."""
 BUTTON_FLAG_MAX_AGE: Final = 1.0
 """A button-flag advertisement older than this has used up too much of the 3 s window."""
 BUTTON_WINDOW: Final = 4.0

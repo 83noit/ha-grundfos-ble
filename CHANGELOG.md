@@ -13,6 +13,8 @@ Notable changes, newest first. The format follows
 
 ### Changed
 
+- Pairing no longer ends at the first press that doesn't work: for a minute, every press of the button
+  gets a new try. It still ends at once when pressing again can't help.
 - The request to pair again appears after at least three refused connections over ten minutes or
   more, no longer after three in a row, and closes as soon as the pump answers. The notice about a
   proxy that forgets the pairing waits for the same, no longer for a single refusal.

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Generator
+import time
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -12,6 +15,7 @@ from homeassistant.data_entry_flow import FlowResultType
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.grundfos_ble import config_flow, press
 from custom_components.grundfos_ble.const import (
     CONF_CAPABILITIES,
     CONF_FAMILY,
@@ -22,7 +26,14 @@ from custom_components.grundfos_ble.const import (
     DOMAIN,
     OPT_SCAN_INTERVAL,
 )
-from grundfos_ble import ConnectionLost, GrundfosConnectionError, PairingRequired, RequestTimeout
+from custom_components.grundfos_ble.press import PressWatch
+from grundfos_ble import (
+    ConnectionLost,
+    GrundfosConnectionError,
+    PairingRequired,
+    PairingUnsupported,
+    RequestTimeout,
+)
 
 from .conftest import (
     PROXY_SOURCE,
@@ -30,7 +41,6 @@ from .conftest import (
     PUMP_NAME,
     SERVICE_DATA_ALPHA_HWR,
     SERVICE_DATA_BUTTON,
-    SERVICE_DATA_IDLE,
     SERVICE_DATA_OTHER_PUMP,
     FakeProxyScanner,
     service_info,
@@ -114,7 +124,9 @@ async def test_a_stale_local_bond_is_removed_inside_the_window_and_pairing_retri
 ) -> None:
     proxy.inject()
     result = await _start_bluetooth_flow(hass)
-    proxy.inject(service_data=SERVICE_DATA_BUTTON)  # the window is open
+    mock_pairing["wait_for_button"].side_effect = lambda: proxy.inject(
+        service_data=SERVICE_DATA_BUTTON  # the window opens
+    )
     mock_pairing["transport"].connect.side_effect = [PairingRequired("refused"), None]
     with patch(
         "custom_components.grundfos_ble.config_flow.remove_bluez_bond",
@@ -245,8 +257,6 @@ async def test_proxy_vanishes_before_connect(
     async def _forget_device(*_args: Any, **_kwargs: Any) -> Any:
         # The button advert arrives, but by then no connectable path exists.
         from homeassistant.components import bluetooth
-
-        from custom_components.grundfos_ble import config_flow
 
         config_flow.bluetooth = bluetooth  # keep module intact
         proxy.clear_all_devices() if hasattr(proxy, "clear_all_devices") else None
@@ -408,15 +418,9 @@ async def test_real_button_wait(
     hass: HomeAssistant, proxy: FakeProxyScanner, mock_pairing: dict[str, Any]
 ) -> None:
     """Run the wait-for-button step for real: the flow continues on a fresh button advert."""
-    import asyncio
-
-    from homeassistant.components.bluetooth import async_process_advertisements
-
-    from custom_components.grundfos_ble import config_flow
-
     proxy.inject()
     result = await _start_bluetooth_flow(hass)
-    with patch.object(config_flow, "async_process_advertisements", async_process_advertisements):
+    with patch.object(config_flow, "PressWatch", PressWatch):
         result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
         assert result["type"] is FlowResultType.SHOW_PROGRESS
         await asyncio.sleep(0)
@@ -426,15 +430,196 @@ async def test_real_button_wait(
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
-def test_fresh_button_press_filter() -> None:
-    import time
+# --- Waiting for a press that works ---
 
-    from custom_components.grundfos_ble.config_flow import _fresh_button_press
 
-    assert _fresh_button_press(service_info(SERVICE_DATA_BUTTON))
-    assert not _fresh_button_press(service_info(SERVICE_DATA_IDLE))
-    assert not _fresh_button_press(service_info(SERVICE_DATA_BUTTON, time=time.monotonic() - 30))
-    assert not _fresh_button_press(service_info(b"\x00"))
+@pytest.fixture
+def quick_waits(mock_pairing: dict[str, Any]) -> Generator[None]:
+    """Real waits for the button, a second long at most."""
+    with (
+        patch.object(config_flow, "PressWatch", PressWatch),
+        patch.object(config_flow, "RETRY_PAUSE", 0),
+        patch.object(press, "LOOK_AGAIN", 0.005),
+        patch.object(press, "BUTTON_WAIT_TIMEOUT", 1),
+    ):
+        yield
+
+
+async def _pair(
+    hass: HomeAssistant, proxy: FakeProxyScanner, presses: int, *, every: float = 0.05
+) -> dict[str, Any]:
+    """Run the pairing step while the button is pressed ``presses`` times."""
+    proxy.inject()
+    result = await _start_bluetooth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    for _ in range(presses):
+        await asyncio.sleep(every)
+        proxy.inject(service_data=SERVICE_DATA_BUTTON)
+        await asyncio.sleep(every)
+        proxy.inject()
+    await hass.async_block_till_done()
+    return await hass.config_entries.flow.async_configure(result["flow_id"])
+
+
+@pytest.mark.usefixtures("quick_waits")
+@pytest.mark.parametrize(
+    "failure",
+    [
+        PairingRequired("refused", 82),
+        ConnectionLost("dropped"),
+        GrundfosConnectionError("no slot"),
+        TimeoutError(),
+    ],
+)
+async def test_another_press_gets_another_try(
+    hass: HomeAssistant,
+    proxy: FakeProxyScanner,
+    mock_pairing: dict[str, Any],
+    failure: Exception,
+) -> None:
+    mock_pairing["transport"].connect.side_effect = [failure, failure, None]
+    result = await _pair(hass, proxy, presses=3)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_pairing["transport"].connect.await_count == 3
+
+
+@pytest.mark.usefixtures("quick_waits")
+async def test_when_the_time_is_up_the_last_failure_is_shown(
+    hass: HomeAssistant, proxy: FakeProxyScanner, mock_pairing: dict[str, Any]
+) -> None:
+    refused = PairingRequired("refused", 82)
+    mock_pairing["transport"].connect.side_effect = [GrundfosConnectionError("no slot"), refused]
+    result = await _pair(hass, proxy, presses=2)
+    assert result["errors"] == {"base": "window_missed"}
+    assert result["description_placeholders"]["source"] == PROXY_SOURCE
+    assert mock_pairing["transport"].connect.await_count == 2
+
+
+@pytest.mark.usefixtures("quick_waits")
+async def test_without_a_press_nothing_is_tried(
+    hass: HomeAssistant, proxy: FakeProxyScanner, mock_pairing: dict[str, Any]
+) -> None:
+    result = await _pair(hass, proxy, presses=0)
+    assert result["errors"] == {"base": "button_timeout"}
+    mock_pairing["transport"].connect.assert_not_awaited()
+
+
+@pytest.mark.usefixtures("quick_waits")
+@pytest.mark.parametrize("paired", [False, True])
+async def test_what_no_press_can_help_with_ends_the_wait(
+    hass: HomeAssistant, proxy: FakeProxyScanner, mock_pairing: dict[str, Any], paired: bool
+) -> None:
+    if paired:  # the bond is made, but the pump doesn't answer
+        mock_pairing["pump"].read_identity = AsyncMock(side_effect=RequestTimeout("silent"))
+    else:
+        mock_pairing["transport"].connect.side_effect = PairingUnsupported("no pairing support")
+    started = time.monotonic()
+    with patch.object(press, "BUTTON_WAIT_TIMEOUT", 8):
+        result = await _pair(hass, proxy, presses=1)
+    assert time.monotonic() - started < 5
+    assert result["errors"] == {"base": "cannot_connect"}
+
+
+@pytest.mark.usefixtures("quick_waits")
+async def test_a_flag_that_never_goes_off_does_not_hide_a_press(
+    hass: HomeAssistant, proxy: FakeProxyScanner, mock_pairing: dict[str, Any]
+) -> None:
+    """Every advertisement gets one try. The adapter's bond stays: no press was seen to happen.
+
+    The adverts are all alike, so Home Assistant announces only the first.
+    """
+    proxy.inject(service_data=SERVICE_DATA_BUTTON)
+    result = await _start_bluetooth_flow(hass)
+    transport = mock_pairing["transport"]
+    transport.connect.side_effect = PairingRequired("refused", 82)
+    remove = AsyncMock(return_value=True)
+    with patch.object(config_flow, "remove_bluez_bond", remove):
+        await hass.config_entries.flow.async_configure(result["flow_id"], {})
+        for tries in (1, 2, 3, 4):
+            await asyncio.sleep(0.05)
+            assert transport.connect.await_count == tries  # not again without a new advert
+            remove.assert_not_awaited()
+            proxy.inject(service_data=SERVICE_DATA_BUTTON)
+        await asyncio.sleep(0.05)
+        remove.assert_not_awaited()
+        transport.connect.side_effect = None  # the button is pressed for real
+        proxy.inject(service_data=SERVICE_DATA_BUTTON)
+        await hass.async_block_till_done()
+    result = await hass.config_entries.flow.async_configure(result["flow_id"])
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+@pytest.mark.usefixtures("quick_waits")
+async def test_a_press_from_before_the_wait_never_removes_a_bond(
+    hass: HomeAssistant, proxy: FakeProxyScanner, mock_pairing: dict[str, Any]
+) -> None:
+    """The flag was off when the form opened and stayed on since: its press may be long ago."""
+    proxy.inject()
+    result = await _start_bluetooth_flow(hass)
+    proxy.inject(service_data=SERVICE_DATA_BUTTON)
+    mock_pairing["transport"].connect.side_effect = PairingRequired("refused", 82)
+    with patch.object(config_flow, "remove_bluez_bond", AsyncMock()) as remove:
+        await hass.config_entries.flow.async_configure(result["flow_id"], {})
+        await hass.async_block_till_done()
+    mock_pairing["transport"].connect.assert_awaited()
+    remove.assert_not_awaited()
+
+
+@pytest.mark.usefixtures("quick_waits")
+async def test_a_flag_that_never_goes_off_does_not_prolong_the_wait(
+    hass: HomeAssistant, proxy: FakeProxyScanner, mock_pairing: dict[str, Any]
+) -> None:
+    with patch.object(press, "BUTTON_WAIT_TIMEOUT", 0.05):
+        async with PressWatch(hass, PUMP_ADDRESS) as watch:
+            await asyncio.sleep(0.06)
+            proxy.inject(service_data=SERVICE_DATA_BUTTON)
+            with pytest.raises(TimeoutError):
+                await watch.async_wait()
+
+
+@pytest.mark.usefixtures("quick_waits")
+async def test_refusals_after_the_window_never_remove_a_bond(
+    hass: HomeAssistant, proxy: FakeProxyScanner, mock_pairing: dict[str, Any]
+) -> None:
+    """However many: the flag works on this pump, and says that each came too late."""
+
+    async def refuse_late() -> None:
+        await asyncio.sleep(0.02)
+        raise PairingRequired("refused", 82)
+
+    mock_pairing["transport"].connect.side_effect = refuse_late
+    with (
+        patch.object(press, "BUTTON_WINDOW", 0.01),
+        patch.object(config_flow, "remove_bluez_bond", AsyncMock()) as remove,
+    ):
+        result = await _pair(hass, proxy, presses=4)
+    assert result["errors"] == {"base": "window_missed"}
+    assert mock_pairing["transport"].connect.await_count == 4
+    remove.assert_not_awaited()
+
+
+async def test_which_adverts_end_a_wait(hass: HomeAssistant, proxy: FakeProxyScanner) -> None:
+    async def presses(watch: PressWatch) -> bool:
+        try:
+            async with asyncio.timeout(0.05):
+                await watch.async_wait()
+        except TimeoutError:
+            return False
+        return True
+
+    with patch.object(press, "LOOK_AGAIN", 0.005):
+        async with PressWatch(hass, PUMP_ADDRESS) as watch:
+            proxy.inject(service_data=b"\x00")
+            assert not await presses(watch)
+            proxy.inject()
+            assert not await presses(watch)
+            assert not watch.window_open
+            proxy.inject(service_data=SERVICE_DATA_BUTTON, at=time.monotonic() - 3)
+            assert not await presses(watch)  # too old to connect in time
+            proxy.inject(service_data=SERVICE_DATA_BUTTON)
+            assert await presses(watch)
+            assert watch.window_open
+            assert not await presses(watch)  # one advert, one try
 
 
 def test_likely_path_without_scanners(hass: HomeAssistant) -> None:

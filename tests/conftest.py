@@ -25,6 +25,7 @@ from custom_components.grundfos_ble.const import (
     CONF_UNIT_NAME,
     DOMAIN,
 )
+from custom_components.grundfos_ble.press import PressWatch
 from grundfos_ble import ProbeResult
 from grundfos_ble.testing import FIXTURES as LIB_FIXTURES
 from grundfos_ble.testing import ReplayTransport as LibraryReplayTransport
@@ -234,6 +235,19 @@ def mock_pairing() -> Generator[dict[str, Any]]:
     transport.connect = AsyncMock()
     transport.disconnect = AsyncMock()
     transport.last_source = PROXY_SOURCE
+    wait_for_button = AsyncMock()
+
+    class OnePress(PressWatch):
+        """One press for each run of the pairing step, then the time is up."""
+
+        pressed = False
+
+        async def async_wait(self) -> None:
+            if self.pressed:
+                raise TimeoutError
+            self.pressed = True
+            await wait_for_button()
+
     pump = MagicMock()
     pump.read_identity = AsyncMock(return_value=identity)
     pump.probe_capabilities = AsyncMock(return_value=probe)
@@ -241,10 +255,7 @@ def mock_pairing() -> Generator[dict[str, Any]]:
     with (
         patch("custom_components.grundfos_ble.config_flow.BleTransport", return_value=transport),
         patch("custom_components.grundfos_ble.config_flow.GrundfosPump", return_value=pump),
-        patch(
-            "custom_components.grundfos_ble.config_flow.async_process_advertisements",
-            new=AsyncMock(return_value=service_info(SERVICE_DATA_BUTTON)),
-        ) as wait_for_button,
+        patch("custom_components.grundfos_ble.config_flow.PressWatch", OnePress),
     ):
         yield {
             "transport": transport,

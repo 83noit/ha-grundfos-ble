@@ -69,8 +69,9 @@ from PyPI by itself.
    The pump accepts pairing for about three seconds after the press. As soon as the integration
    sees the pump announce the press, it connects through the strongest proxy, pairs, reads the
    pump's identity and checks which optional values it has.
-4. If you missed the window (the screen tells you), submit again and press the button as soon
-   as the waiting screen is back. Pressing it before the screen appears doesn't work.
+4. If the waiting screen is still there ten seconds after a press, press again: for a minute, every
+   press gets a new try. If that doesn't work, the screen tells you why; submit again for another
+   minute.
 
 ### The one thing to know about the bond
 
@@ -307,6 +308,8 @@ actions:
   as gaps in the history. An ESPHome proxy near the pump is the way to go. When you pair
   through a local adapter, it keeps the bond it already has unless the pump turns that bond
   down during the button window, so a *Reconfigure* you give up on leaves a working bond alone.
+  If the pump announces a button press all the time, the integration can't see a real one and never
+  removes the bond. If pairing then keeps failing, remove the pump with `bluetoothctl` first.
 - Three kinds of pump: the ALPHA2 GO, the ALPHA HWR and the ALPHA3. The ALPHA HWR
   doesn't report an electronics temperature, so that sensor stays unknown. The ALPHA3 has no
   temperature sensors (its readings that look like temperatures aren't confirmed yet), flow

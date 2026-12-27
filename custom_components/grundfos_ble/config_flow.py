@@ -4,8 +4,10 @@ Pairing is the whole difficulty. The pump accepts SMP pairing only for about thr
 after its Bluetooth button is pressed, which it signals with a flag in its advertisement.
 The ``pair`` progress step waits for that flag, connects at once through whichever proxy
 Home Assistant picks (the strongest; the caller cannot choose), pairs, and uses the same
-connection to read the identity and probe the optional objects. The same step serves
-reauthentication (the bond was lost) and reconfiguration (re-pair on demand after moving a proxy).
+connection to read the identity and probe the optional objects. A press that doesn't lead to a
+paired connection isn't the end: the step waits for the next one until its time is up. The same
+step serves reauthentication (the bond was lost) and reconfiguration (re-pair on demand after
+moving a proxy).
 A local BlueZ adapter is made to forget its bond only when the pump refuses it inside a fresh
 button window, so an abandoned flow never strands an adapter that still had a working bond.
 """
@@ -21,11 +23,7 @@ from typing import Any
 
 from bleak.exc import BleakError
 from homeassistant.components import bluetooth
-from homeassistant.components.bluetooth import (
-    BluetoothScanningMode,
-    BluetoothServiceInfoBleak,
-    async_process_advertisements,
-)
+from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigEntryState,
@@ -48,6 +46,7 @@ from grundfos_ble import (
     GrundfosPump,
     Identity,
     PairingRequired,
+    PairingUnsupported,
     ProbeResult,
     Recorder,
     RequestTimeout,
@@ -58,9 +57,6 @@ from grundfos_ble import (
 )
 
 from .const import (
-    BUTTON_FLAG_MAX_AGE,
-    BUTTON_WAIT_TIMEOUT,
-    BUTTON_WINDOW,
     CAP_AUTONIGHT,
     CAP_MAX_FLOW_LIMITER,
     CAP_MIN_FLOW_LIMITER,
@@ -90,9 +86,11 @@ from .const import (
     OPT_MODES,
     OPT_SCAN_INTERVAL,
     PAIR_CONNECT_TIMEOUT,
+    RETRY_PAUSE,
 )
 from .control import ControlFacts, may_start_and_stop, mode_name
 from .coordinator import GrundfosCoordinator
+from .press import PressWatch
 from .redact import redact_address, scrub
 
 _LOGGER = logging.getLogger(__name__)
@@ -106,6 +104,8 @@ class PairOutcome:
     placeholders: dict[str, str] = field(default_factory=dict)
     data: dict[str, Any] = field(default_factory=dict)
     name: str | None = None
+    press_again: bool = False
+    """The pump wasn't paired, and another press may do better."""
 
 
 def _is_grundfos(service_info: BluetoothServiceInfoBleak) -> bool:
@@ -157,28 +157,6 @@ def _passive_scanners(hass: HomeAssistant, address: str) -> list[str]:
         for device in bluetooth.async_scanner_devices_by_address(hass, address, connectable=False)
         if not device.scanner.connectable
     ]
-
-
-@callback
-def _fresh_button_press(service_info: BluetoothServiceInfoBleak) -> bool:
-    """Return True for an advertisement with the button flag that is not a stale replay."""
-    advertisement = parse_advertisement(service_info.service_data.get(GRUNDFOS_SERVICE_UUID, b""))
-    if advertisement is None or not advertisement.button_pressed:
-        return False
-    return time.monotonic() - service_info.time <= BUTTON_FLAG_MAX_AGE
-
-
-def _button_window_open(hass: HomeAssistant, address: str) -> bool:
-    """Return True while the pump still advertises the button flag (about four seconds)."""
-    info = bluetooth.async_last_service_info(hass, address, connectable=True)
-    if info is None:
-        return False
-    advertisement = parse_advertisement(info.service_data.get(GRUNDFOS_SERVICE_UUID, b""))
-    return (
-        advertisement is not None
-        and advertisement.button_pressed
-        and time.monotonic() - info.time <= BUTTON_WINDOW
-    )
 
 
 def _capabilities(probe: ProbeResult, stored: list[str] | None) -> list[str]:
@@ -414,18 +392,26 @@ class GrundfosConfigFlow(ConfigFlow, domain=DOMAIN):
                 coordinator.resume_polling()
 
     async def _async_wait_and_pair(self, address: str) -> PairOutcome:
-        """Wait for the button, then connect, pair, read the identity and probe."""
-        try:
-            await async_process_advertisements(
-                self.hass,
-                _fresh_button_press,
-                {"address": address},
-                BluetoothScanningMode.ACTIVE,
-                int(BUTTON_WAIT_TIMEOUT),
-            )
-        except TimeoutError:
-            return PairOutcome(error="button_timeout")
+        """Try to pair at every press of the button until it works or the time is up.
 
+        An error that no press can help with ends it at once. When the time is up, the last failure
+        says more than "no press".
+        """
+        outcome = PairOutcome(error="button_timeout")
+        async with PressWatch(self.hass, address) as watch:
+            try:
+                while True:
+                    await watch.async_wait()
+                    outcome = await self._async_pair_once(address, watch)
+                    if not outcome.press_again:
+                        return outcome
+                    _LOGGER.debug("Not paired (%s); waiting for another press", outcome.error)
+                    await asyncio.sleep(RETRY_PAUSE)
+            except TimeoutError:
+                return outcome
+
+    async def _async_pair_once(self, address: str, watch: PressWatch) -> PairOutcome:
+        """Connect and pair, then read the identity and probe."""
         device = bluetooth.async_ble_device_from_address(self.hass, address, connectable=True)
         if device is None:
             return PairOutcome(error="no_connectable_proxy")
@@ -442,6 +428,7 @@ class GrundfosConfigFlow(ConfigFlow, domain=DOMAIN):
         recorder = Recorder(transport)
         pump = GrundfosPump(recorder)
         started = time.monotonic()
+        paired = False
 
         def source() -> str:
             return transport.last_source or _likely_path(self.hass, address) or "unknown"
@@ -452,13 +439,14 @@ class GrundfosConfigFlow(ConfigFlow, domain=DOMAIN):
 
         def missed() -> PairOutcome:
             return PairOutcome(
+                press_again=True,
                 error="window_missed",
                 placeholders={"source": source(), "seconds": f"{time.monotonic() - started:.1f}"},
             )
 
         try:
             try:
-                await self._async_connect_for_pairing(transport, address)
+                await self._async_connect_for_pairing(transport, address, watch)
             except PairingRequired as err:
                 _LOGGER.debug(
                     "Pairing refused via %s after %.1fs: %s",
@@ -470,6 +458,7 @@ class GrundfosConfigFlow(ConfigFlow, domain=DOMAIN):
             except (ConnectionLost, RequestTimeout) as err:
                 _LOGGER.debug("No encrypted link via %s: %s", logged(), scrub(str(err)))
                 return missed()
+            paired = True
             connect_seconds = time.monotonic() - started
             # Paired: from here a timeout is the pump not answering, not a missed window. One
             # more try on a fresh link (with the new bond) before giving up.
@@ -500,7 +489,9 @@ class GrundfosConfigFlow(ConfigFlow, domain=DOMAIN):
         except (GrundfosError, TimeoutError) as err:
             _LOGGER.debug("Pairing connection failed via %s: %s", logged(), scrub(str(err)))
             return PairOutcome(
-                error="cannot_connect", placeholders={"source": source(), "reason": str(err)}
+                press_again=not paired and not isinstance(err, PairingUnsupported),
+                error="cannot_connect",
+                placeholders={"source": source(), "reason": str(err) or type(err).__name__},
             )
         finally:
             await transport.disconnect()
@@ -553,18 +544,23 @@ class GrundfosConfigFlow(ConfigFlow, domain=DOMAIN):
             data={CONF_COLLECT_ONLY: False, **data} if self._collect else data,
         )
 
-    async def _async_connect_for_pairing(self, transport: BleTransport, address: str) -> None:
+    async def _async_connect_for_pairing(
+        self, transport: BleTransport, address: str, watch: PressWatch
+    ) -> None:
         """Connect and pair, first with whatever bond the adapter holds.
 
         A local BlueZ adapter whose bond the pump dropped reconnects with the old keys and never
         pairs. Only when the pump refuses it while the button window is still open is the
         adapter's bond removed and the connection tried once more; removing it earlier would
         strand the adapter if the user never pressed the button.
+
+        A flag that was never off can't tell a press, and a working bond can be refused now and
+        then, so without a press that was seen to happen the bond is left alone.
         """
         try:
             await transport.connect()
         except PairingRequired:
-            if not _button_window_open(self.hass, address):
+            if not watch.window_open:
                 raise
             removed = False
             for scanner_device in bluetooth.async_scanner_devices_by_address(
