@@ -60,6 +60,7 @@ from .conftest import (
     PROXY_SOURCE,
     PUMP_ADDRESS,
     PUMP_NAME,
+    SERVICE_DATA_BUTTON,
     FakeProxyScanner,
 )
 
@@ -780,6 +781,29 @@ async def test_a_link_lost_before_sending_twice_is_not_tried_again(
     assert pump.connects == connects + 2
     assert pump.sets == []
     assert not coordinator.must_read
+
+
+@pytest.mark.parametrize("why", ["pairing", "button", "gone"])
+async def test_no_second_try_when_it_would_be_in_the_way(
+    hass: HomeAssistant, proxy: FakeProxyScanner, pump: Pump, why: str
+) -> None:
+    """Someone started pairing, or the pump lost power, while the first try was failing."""
+    coordinator = await _load(hass, _entry(ALLOWED), proxy)
+    connects = pump.connects
+
+    async def change(_: Any) -> Any:
+        if why == "pairing":
+            coordinator.pause_polling()
+        elif why == "button":
+            proxy.inject(service_data=SERVICE_DATA_BUTTON)
+        else:
+            coordinator.advertising = False
+        raise ConnectionLost("dropped")
+
+    with pytest.raises(HomeAssistantError) as err:
+        await coordinator.async_write("autonight", change)
+    assert err.value.translation_key == "not_sent"
+    assert pump.connects == connects + 1
 
 
 async def test_a_pump_that_cannot_be_reached_is_not_tried_again(

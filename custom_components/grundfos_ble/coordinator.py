@@ -451,14 +451,13 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
 
     def _in_use(self) -> bool:
         """Whether something else has the pump, or is about to."""
-        return (
-            self._link.locked()
-            or self._paused
-            or (
-                # Someone is pairing; a poll now could take the window from them.
-                self._pressed_at is not None
-                and monotonic_time_coarse() - self._pressed_at < BUTTON_HOLD
-            )
+        return self._link.locked() or self._being_paired()
+
+    def _being_paired(self) -> bool:
+        """Whether someone is pairing: a connection now could take the window from them."""
+        return self._paused or (
+            self._pressed_at is not None
+            and monotonic_time_coarse() - self._pressed_at < BUTTON_HOLD
         )
 
     def _heard_lately(self) -> bool:
@@ -756,7 +755,7 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
                 try:
                     result = await self._async_send(transport, change)
                 except (RequestTimeout, ConnectionLost) as err:  # what a reading retries on
-                    if self._closing or not self._surely_unsent(transport, change):
+                    if not self._may_try_again() or not self._surely_unsent(transport, change):
                         raise
                     self.logger.debug(
                         "%s: nothing sent yet, trying again after %s",
@@ -836,6 +835,10 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
             if change.mode is not None:
                 self._raise_below_minimum()  # cut off: only a reading can tell
             raise
+
+    def _may_try_again(self) -> bool:
+        """Whether a second try would be in nobody's way and the pump is still there."""
+        return not (self._closing or self._being_paired()) and self.advertising
 
     @staticmethod
     def _surely_unsent(transport: BleTransport, change: _Change) -> bool:
