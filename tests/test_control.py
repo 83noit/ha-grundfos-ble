@@ -514,7 +514,7 @@ async def test_only_the_newest_waiting_request_for_a_control_is_sent(
             lambda p: p.set_flow_limiter(maximum=True, enabled=False, limit_m3h=value),
         )
 
-    async with coordinator._link:
+    async with coordinator._linked():
         tasks = [asyncio.ensure_future(limit(value)) for value in (1.6, 1.7, 1.8)]
         await asyncio.sleep(0)
     results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -527,7 +527,7 @@ async def test_a_request_given_up_while_waiting_is_never_sent(
     hass: HomeAssistant, proxy: FakeProxyScanner, pump: Pump
 ) -> None:
     coordinator = await _load(hass, _entry(ALLOWED), proxy)
-    async with coordinator._link:
+    async with coordinator._linked():
         task = asyncio.ensure_future(
             coordinator.async_write("autonight", lambda p: p.set_autonight(True))
         )
@@ -574,7 +574,7 @@ async def test_a_change_waiting_when_the_entry_unloads_is_dropped(
 ) -> None:
     entry = _entry(ALLOWED)
     coordinator = await _load(hass, entry, proxy)
-    async with coordinator._link:
+    async with coordinator._linked():
         waiting = asyncio.ensure_future(
             coordinator.async_write("autonight", lambda p: p.set_autonight(True))
         )
@@ -1007,7 +1007,7 @@ async def test_pairing_reports_a_link_that_stays_busy(
     flow.hass = hass
     flow._entry = entry
     with patch("custom_components.grundfos_ble.coordinator.LINK_TIMEOUT", 0.01):
-        async with coordinator._link:
+        async with coordinator._linked():
             outcome = await flow._async_pair(PUMP_ADDRESS)
     assert outcome.error == "pump_busy"
     assert not coordinator._paused

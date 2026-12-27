@@ -10,6 +10,9 @@ Notable changes, newest first. The format follows
 
 - The integration now tells Home Assistant and HACS its categories (climate and water) and that it
   connects over Bluetooth.
+- Pumps that share a proxy take turns at the Bluetooth connection instead of competing for it. A pump that
+  hangs holds the others up for 20 seconds at most, a change goes ahead of waiting readings, and
+  readings wait while a pump nearby is being paired.
 
 ### Changed
 

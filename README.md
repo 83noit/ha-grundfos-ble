@@ -175,10 +175,11 @@ Grundfos GO app.
 | Flow limiter active | On while either flow limiter is on. |
 
 They show what the pump reports, never what you asked for. A change waits for a running reading to
-finish, is sent once, and the pump is read again straight away; that usually takes several seconds.
-If the connection fails before anything was sent, it's tried once more; after that, never.
-If it doesn't work, you get an error that says whether anything changed. If the result isn't known,
-nothing more is sent until the pump has been read again.
+finish (up to 20 s if it's that of another pump nearby), is sent once, and the pump is read again
+straight away; that usually takes several seconds. If the connection fails before anything was
+sent, it's tried once more; after that, never. If it doesn't work, you get an error that says
+whether anything changed. If the result isn't known, nothing more is sent until the pump has been
+read again.
 
 ### In automations
 
@@ -220,6 +221,13 @@ on) didn't come through in a reading, it shows as unavailable for that reading i
 keeping an old value. A value that keeps getting no answer is skipped for more and more
 readings (1, 2, 4 … 32). A reading usually takes a few seconds; with retries it's cut off at
 75 s.
+
+Pumps heard by the same proxy take turns: Home Assistant connects to one at a time, so they don't
+compete for it. Pumps with no proxy or adapter in common don't wait for each other. A pump that
+hangs holds up the others for 20 s at most, and a change goes ahead of the readings that are
+waiting. While you pair a pump, new readings of those that share a proxy with it wait, for a
+minute and a half at most. With many pumps, or slow ones, a reading can come later than the poll
+interval says.
 
 If no advertisement arrives for about 40 s, or three readings in a row fail, the entities go
 unavailable, and readings from before a power cut aren't shown again. Each time that happens

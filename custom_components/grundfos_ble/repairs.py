@@ -26,6 +26,7 @@ from grundfos_ble import (
 from .config_flow import capture_lines, supported_entry_data
 from .const import CONF_CAPABILITIES, CONF_COLLECT_ONLY
 from .coordinator import GrundfosConfigEntry
+from .radio import Purpose, async_get_radio, reach_of
 from .redact import redact_address, scrub, scrub_scanners
 
 _LOGGER = logging.getLogger(__name__)
@@ -51,7 +52,9 @@ class NowSupportedFlow(RepairsFlow):
         placeholders = {"name": self._entry.title, "reason": ""}
         if user_input is not None:
             try:
-                data = await self._async_read()
+                reach = reach_of(self.hass, self._entry.data[CONF_ADDRESS])
+                async with async_get_radio(self.hass).turn(Purpose.CHANGE, reach):
+                    data = await self._async_read()
             except PairingRequired as err:
                 self._log_failure(err)
                 errors["base"] = "needs_pairing"

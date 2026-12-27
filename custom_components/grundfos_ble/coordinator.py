@@ -131,6 +131,7 @@ from .control import (
     runs_above_minimum,
     show_setpoint,
 )
+from .radio import Purpose, Turn, async_get_radio, reach_of
 from .redact import redact_address, scrub, scrub_scanners
 
 type GrundfosConfigEntry = ConfigEntry[GrundfosCoordinator]
@@ -246,6 +247,16 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         self._closing = False
         self._link = asyncio.Lock()
         """Held by whatever is connected to the pump: a poll, a change or the options form."""
+        self._reach = reach_of(hass, self.address)
+        self._radio = async_get_radio(hass)
+        """The queue all pumps share. Whatever connects takes its turn first and the link second,
+        and gives them back the other way round: nothing waits for a turn while it has the link."""
+        self._poll_put_off = False
+        """A due poll was given up before it connected; it is still due."""
+        self._read_at: float | None = None
+        """time.monotonic() of the last good reading, whoever asked for it."""
+        self._first_read: asyncio.Task[PumpData] | None = None
+        """A reading that a change makes before it is sent."""
         self._requests: dict[str, object] = {}
         """Control -> the newest request waiting for the link."""
         self._write_task: asyncio.Task[WriteResult] | None = None
@@ -332,6 +343,8 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
             self._cancel_tick = None
         if self._poll_task is not None and not self._poll_task.done():
             self._poll_task.cancel()  # a poll must not outlive the entry
+        if self._first_read is not None:
+            self._first_read.cancel()
         super()._async_stop()
 
     async def async_stop_polling(self) -> None:
@@ -339,17 +352,30 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         self._closing = True
         if self._write_task is not None and not self._write_task.done():
             await asyncio.wait({self._write_task})
-        task = self._poll_task
-        if task is not None and not task.done():
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await asyncio.wait({task})
+        for task in (self._first_read, self._poll_task):
+            if task is not None and not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await asyncio.wait({task})
         self._debounced_poll.async_cancel()
+
+    def _free(self) -> bool:
+        return not self._link.locked()
+
+    @contextlib.asynccontextmanager
+    async def _linked(self) -> AsyncIterator[None]:
+        """Hold the link for the length of the block."""
+        async with self._link:
+            try:
+                yield
+            finally:
+                # Once it is released: a turn for this pump may have waited for it.
+                self.hass.loop.call_soon(self._radio.look_again)
 
     async def async_wait_idle(self) -> bool:
         """Wait for whatever is connected to the pump to finish; False if it still isn't."""
         try:
-            async with asyncio.timeout(LINK_TIMEOUT), self._link:
+            async with asyncio.timeout(LINK_TIMEOUT), self._linked():
                 return True
         except TimeoutError:
             return False
@@ -403,17 +429,16 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
     def _needs_poll(
         self, service_info: BluetoothServiceInfoBleak, seconds_since_last_poll: float | None
     ) -> bool:
-        if self._polling or self._link.locked() or self._paused:
+        if self._polling or self._in_use():
             return False
         if self.hass.state is not CoreState.running:
             return False
-        if (
-            self._pressed_at is not None
-            and monotonic_time_coarse() - self._pressed_at < BUTTON_HOLD
-        ):
-            return False  # someone is pairing; a poll now could take the window from them
         interval = REAUTH_BACKOFF if self.reauth_raised else self.scan_interval
-        if seconds_since_last_poll is not None and seconds_since_last_poll < interval:
+        if (
+            seconds_since_last_poll is not None
+            and seconds_since_last_poll < interval
+            and not self._poll_put_off
+        ):
             return False
         if monotonic_time_coarse() - service_info.time > POLL_ADVERT_MAX_AGE:
             return False  # most likely just lost power; the advert check will say so
@@ -422,6 +447,36 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
                 self.hass, service_info.device.address, connectable=True
             )
             is not None
+        )
+
+    def _in_use(self) -> bool:
+        """Whether something else has the pump, or is about to."""
+        return (
+            self._link.locked()
+            or self._paused
+            or (
+                # Someone is pairing; a poll now could take the window from them.
+                self._pressed_at is not None
+                and monotonic_time_coarse() - self._pressed_at < BUTTON_HOLD
+            )
+        )
+
+    def _heard_lately(self) -> bool:
+        """Whether the pump still advertises, after a wait in which it may have lost power.
+
+        A proxy may hear nothing while it connects to another pump, so this allows for the length of
+        a turn and a few advertisements.
+        """
+        info = bluetooth.async_last_service_info(self.hass, self.address, connectable=True)
+        return info is not None and monotonic_time_coarse() - info.time <= ADVERT_STALE_SECONDS
+
+    def _read_since(self, asked: float) -> bool:
+        """Whether a good reading made since ``asked`` is recent, and nothing has undone it."""
+        return (
+            not self.must_read
+            and self._read_at is not None
+            and asked < self._read_at
+            and time.monotonic() - self._read_at < POLL_TICK.total_seconds()
         )
 
     @callback
@@ -463,9 +518,18 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
     async def _async_poll_pump(self, service_info: BluetoothServiceInfoBleak) -> PumpData:
         self._polling = True
         self._poll_task = asyncio.current_task()
+        asked = time.monotonic()
         try:
-            async with self._link:
-                return await self._async_poll_now(service_info)
+            async with self._radio.turn(Purpose.READING, self._reach, self._free):
+                if self._read_since(asked):
+                    self._poll_put_off = False
+                    return self.data  # a change that went first has read the pump
+                gone = time.monotonic() - asked > 1 and not self._heard_lately()
+                self._poll_put_off = gone or self._in_use()
+                if self._poll_put_off:
+                    return self.data
+                async with self._linked():
+                    return await self._async_poll_now(service_info)
         finally:
             self._polling = False
             self._poll_task = None
@@ -558,6 +622,7 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
     def _accept(self, data: PumpData) -> None:
         """Take note of a good reading, from a poll or right after a change."""
         self.last_read = data.read
+        self._read_at = time.monotonic()
         self._record_success()
         self._update_version_issue()
         if data.operation is not None:
@@ -613,15 +678,22 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         ``mode`` is the control mode that a mode or setpoint change is about. ``starts`` says that
         it starts the pump, which the library does at whatever setpoint the pump has stored.
 
-        It waits for a poll or another change to finish. Of several requests waiting for one
-        ``control`` only the newest is sent. A request given up while it waits is never sent; once
-        it has the link it runs to its end, whatever happens to its caller.
+        It waits for its turn at the radio, ahead of polls, and for whatever is connected to the
+        pump. If the pump has yet to be read and a poll for that is waiting, it makes that reading
+        itself, first and in the same turn.
+        Of several requests waiting for one ``control`` only the newest is sent. A request given up
+        while it waits is never sent; once it has the link it runs to its end, whatever happens to
+        its caller.
         """
         self._require_possible()
         request = object()
         self._requests[control] = request
-        await self._link.acquire()
+        turn = await self._radio.acquire(Purpose.CHANGE, self._reach, self._free)
+        linked = False
         try:
+            linked = await self._link.acquire()
+            if self.must_read and self._polling and self._requests.get(control) is request:
+                await self._async_read_first()
             self._claim(control, request)
             task = self.hass.async_create_task(
                 self._async_write_now(control, _Change(change, mode, starts)),
@@ -629,11 +701,32 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
                 eager_start=False,
             )
         except BaseException:
-            self._link.release()
+            if linked:
+                self._link.release()
+            self._radio.release(turn)
             raise
         self._write_task = task
-        task.add_done_callback(self._write_done)
-        return await asyncio.shield(task)
+        task.add_done_callback(lambda task: self._write_done(task, turn))
+        await asyncio.wait({task})  # giving up here doesn't stop it
+        return task.result()
+
+    async def _async_read_first(self) -> None:
+        """Make the reading that a waiting poll is due to make; holds the link."""
+        self._require_possible()
+        info = bluetooth.async_last_service_info(self.hass, self.address, connectable=True)
+        if info is None:
+            return  # what follows says that the pump has to be read
+        self._first_read = self.hass.async_create_task(
+            self._async_poll_now(info), f"{DOMAIN} reading before a change"
+        )
+        try:
+            await asyncio.wait({self._first_read})
+        finally:
+            if not self._first_read.done():  # given up
+                self._first_read.cancel()
+                await asyncio.wait({self._first_read})
+            self._first_read = None
+        self.async_update_listeners()
 
     def _claim(self, control: str, request: object) -> None:
         """Take ``request``'s turn; raise if a newer one replaced it or things changed meanwhile."""
@@ -643,9 +736,10 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         self._require_ready()
 
     @callback
-    def _write_done(self, task: asyncio.Task[WriteResult]) -> None:
+    def _write_done(self, task: asyncio.Task[WriteResult], turn: Turn) -> None:
         self._write_task = None
         self._link.release()
+        self._radio.release(turn)
         if not task.cancelled():
             task.exception()  # seen, even when the caller has gone
 
@@ -819,6 +913,7 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         else:
             self.data = data
             self._last_poll = monotonic_time_coarse()
+            self._poll_put_off = False
             self._accept(data)
         finally:
             if data is None or data.operation is None:
@@ -830,7 +925,7 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
     @contextlib.asynccontextmanager
     async def _async_connected(self) -> AsyncIterator[GrundfosPump]:
         """Hold the link and connect, for reads outside the polls; permits no writes."""
-        async with self._link:
+        async with self._radio.turn(Purpose.CHANGE, self._reach, self._free), self._linked():
             if self._closing or self._paused:
                 raise GrundfosConnectionError("the pump is being set up or paired")
             transport = self._transport()

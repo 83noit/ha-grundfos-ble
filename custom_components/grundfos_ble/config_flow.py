@@ -91,6 +91,7 @@ from .const import (
 from .control import ControlFacts, may_start_and_stop, mode_name
 from .coordinator import GrundfosCoordinator
 from .press import PressWatch
+from .radio import async_get_radio, reach_of
 from .redact import redact_address, scrub
 
 _LOGGER = logging.getLogger(__name__)
@@ -372,7 +373,10 @@ class GrundfosConfigFlow(ConfigFlow, domain=DOMAIN):
         return await self.async_step_pair()
 
     async def _async_pair(self, address: str) -> PairOutcome:
-        """Run the pairing task with polling held off; it reports through the outcome."""
+        """Run the pairing task and report through the outcome.
+
+        Polling of this pump, and of others within reach of the same radios, is held off.
+        """
         coordinator: GrundfosCoordinator | None = None
         try:
             # A data-collection entry loads without a coordinator: there is no polling to hold.
@@ -383,7 +387,8 @@ class GrundfosConfigFlow(ConfigFlow, domain=DOMAIN):
                     coordinator.pause_polling()
                     if not await coordinator.async_wait_idle():
                         return PairOutcome(error="pump_busy")
-            return await self._async_wait_and_pair(address)
+            with async_get_radio(self.hass).pairing(reach_of(self.hass, address)):
+                return await self._async_wait_and_pair(address)
         except Exception:
             _LOGGER.exception("Unexpected error while pairing with %s", redact_address(address))
             return PairOutcome(error="unknown")
