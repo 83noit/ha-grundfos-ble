@@ -62,7 +62,9 @@ explicit_package_bases = true
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
-addopts = "-q --strict-markers"
+# Load Home Assistant before any plugin that imports httpx (respx does): it has to alias httpx first,
+# and the order plugins load in varies between installs.
+addopts = "-p pytest_homeassistant -q --strict-markers"
 
 [tool.coverage.run]
 source = ["custom_components/grundfos_ble"]
