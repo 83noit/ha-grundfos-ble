@@ -7,8 +7,10 @@
       "connectable": true
     }
   ],
+  "categories": ["climate", "water"],
   "codeowners": ["@83noit"],
   "config_flow": true,
+  "connectivity": ["bluetooth"],
   "dependencies": ["bluetooth_adapters"],
   "documentation": "https://github.com/83noit/ha-grundfos-ble",
   "integration_type": "device",

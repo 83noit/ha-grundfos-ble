@@ -6,6 +6,11 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The integration now tells Home Assistant and HACS its categories (climate and water) and that it
+  connects over Bluetooth.
+
 ## [0.6.0b2] - 2026-12-23
 
 Beta: the controls of 0.6.0b1, now tried on a real ALPHA2 GO. They work as they did. Needs
