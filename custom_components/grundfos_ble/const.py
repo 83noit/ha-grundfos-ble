@@ -51,7 +51,10 @@ CAPTURE_TIMEOUT: Final = 60.0
 """Most seconds spent recording an unsupported pump while pairing; what was recorded is kept."""
 
 MAX_PAIRING_FAILURES: Final = 3
-"""Consecutive polls refused at the encryption step before a re-pairing flow is raised."""
+"""Polls refused at the encryption step, with no encrypted link in between, before the owner is
+asked to do something about the pairing."""
+REFUSAL_PERIOD: Final = 600.0
+"""Seconds those refusals have to span: a few in a row can be the proxy having a bad moment."""
 REAUTH_BACKOFF: Final = 600
 """Seconds between polls while re-pairing is outstanding, so a recovery is still noticed."""
 ADVERT_STALE_SECONDS: Final = 40.0

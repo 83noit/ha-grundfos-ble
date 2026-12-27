@@ -49,7 +49,13 @@ from .conftest import (
     FakeProxyScanner,
     ReplayTransport,
 )
-from .test_init import COORDINATOR_TRANSPORT, _FailingTransport, _loaded, _reauth_flows
+from .test_init import (
+    COORDINATOR_TRANSPORT,
+    _FailingTransport,
+    _loaded,
+    _reauth_flows,
+    _refused_for_long,
+)
 
 # The pump's recorded answers, plus the constant-flow setpoint object (86/40) the pump runs in
 # that recording, with its data as captured from the GO app.
@@ -208,8 +214,11 @@ async def test_a_bond_forgotten_right_after_pairing_raises_an_issue_not_a_reauth
         COORDINATOR_TRANSPORT,
         side_effect=lambda *_a, **_k: _FailingTransport(PairingRequired("refused", 82)),
     ):
-        for _ in range(MAX_PAIRING_FAILURES + 2):
-            await coordinator._async_poll()
+        await coordinator._async_poll()
+        # One refusal is no proof: a sound proxy can refuse once, too.
+        assert _issue(hass, entry, ISSUE_PROXY_FORGETS_BOND) is None
+        await _refused_for_long(coordinator)
+        await coordinator._async_poll()
         await hass.async_block_till_done()
     assert coordinator.forgetful_proxy
     assert _reauth_flows(hass) == []
@@ -239,8 +248,7 @@ async def test_an_old_pairing_refused_later_still_asks_to_re_pair(
         COORDINATOR_TRANSPORT,
         side_effect=lambda *_a, **_k: _FailingTransport(PairingRequired("refused", 82)),
     ):
-        for _ in range(MAX_PAIRING_FAILURES):
-            await coordinator._async_poll()
+        await _refused_for_long(coordinator)
         await hass.async_block_till_done()
     assert not coordinator.forgetful_proxy
     assert len(_reauth_flows(hass)) == 1

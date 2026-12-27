@@ -30,6 +30,7 @@ from custom_components.grundfos_ble.const import (
     FAILURES_BEFORE_UNAVAILABLE,
     MAX_PAIRING_FAILURES,
     OPT_SCAN_INTERVAL,
+    REFUSAL_PERIOD,
     RETRY_PAUSE,
 )
 from grundfos_ble import ConnectionLost, GrundfosConnectionError, PairingRequired, RequestTimeout
@@ -192,6 +193,15 @@ async def test_repeated_failures_make_entities_unavailable_and_log_once(
     assert "Bluetooth: " in caplog.text  # Home Assistant's account of the paths to the pump
 
 
+async def _refused_for_long(coordinator: Any, polls: int = MAX_PAIRING_FAILURES) -> None:
+    """Poll until ``polls`` refusals are on record, the first of them REFUSAL_PERIOD ago."""
+    while coordinator.pairing_failures < polls - 1:
+        await coordinator._async_poll()
+    assert not coordinator.reauth_raised
+    coordinator._refused_since -= REFUSAL_PERIOD
+    await coordinator._async_poll()
+
+
 async def test_lost_pairing_starts_reauth(
     hass: HomeAssistant, config_entry: MockConfigEntry, proxy: FakeProxyScanner
 ) -> None:
@@ -205,8 +215,7 @@ async def test_lost_pairing_starts_reauth(
         coordinator = config_entry.runtime_data
         proxy.inject()
         await hass.async_block_till_done()
-        for _ in range(MAX_PAIRING_FAILURES - 1):
-            await coordinator._async_poll()
+        await _refused_for_long(coordinator)
         await hass.async_block_till_done()
     assert coordinator.pairing_failures >= MAX_PAIRING_FAILURES
     flows = [
@@ -422,7 +431,8 @@ async def test_reauth_warns_once_backs_off_and_closes_when_polls_recover(
 ) -> None:
     with patch(COORDINATOR_TRANSPORT, side_effect=_failing(PairingRequired("refused", 82))):
         coordinator = await _loaded(hass, config_entry_basic, proxy)
-        for _ in range(MAX_PAIRING_FAILURES + 3):
+        await _refused_for_long(coordinator)
+        for _ in range(3):
             await coordinator._async_poll()
         await hass.async_block_till_done()
     assert coordinator.reauth_raised
@@ -458,25 +468,105 @@ async def test_refusals_through_a_proxy_without_the_bond_raise_no_repair(
     assert _reauth_flows(hass) == []
 
 
-async def test_other_failures_reset_the_refusal_count(
+async def test_many_refusals_in_a_short_time_ask_for_nothing(
     hass: HomeAssistant, config_entry_basic: MockConfigEntry, proxy: FakeProxyScanner
 ) -> None:
-    errors = iter(
-        [
-            PairingRequired("refused", 82),
-            PairingRequired("refused", 82),
-            GrundfosConnectionError("no slot"),
-            PairingRequired("refused", 82),
-        ]
-    )
+    """A proxy can refuse for a few minutes and then work again with the same bond."""
+    with patch(COORDINATOR_TRANSPORT, side_effect=_failing(PairingRequired("refused", 82))):
+        coordinator = await _loaded(hass, config_entry_basic, proxy)
+        for _ in range(MAX_PAIRING_FAILURES + 5):
+            await coordinator._async_poll()
+        coordinator._refused_since -= REFUSAL_PERIOD - 30
+        await coordinator._async_poll()
+        await hass.async_block_till_done()
+    assert coordinator.pairing_failures == MAX_PAIRING_FAILURES + 7
+    assert _reauth_flows(hass) == []
+
+
+async def test_two_refusals_far_apart_ask_for_nothing(
+    hass: HomeAssistant, config_entry_basic: MockConfigEntry, proxy: FakeProxyScanner
+) -> None:
+    with patch(COORDINATOR_TRANSPORT, side_effect=_failing(PairingRequired("refused", 82))):
+        coordinator = await _loaded(hass, config_entry_basic, proxy)
+        await _refused_for_long(coordinator, polls=2)
+        await hass.async_block_till_done()
+    assert _reauth_flows(hass) == []
+
+
+async def test_a_failed_connection_does_not_hide_a_lost_bond(
+    hass: HomeAssistant, config_entry_basic: MockConfigEntry, proxy: FakeProxyScanner
+) -> None:
+    """It says nothing about the bond, so refusals before it still count."""
+    refused = PairingRequired("refused", 82)
+    errors = iter([refused, GrundfosConnectionError("no slot"), refused, TimeoutError(), refused])
     with patch(
         COORDINATOR_TRANSPORT, side_effect=lambda *_a, **_k: _FailingTransport(next(errors))
     ):
         coordinator = await _loaded(hass, config_entry_basic, proxy)
         for _ in range(3):
             await coordinator._async_poll()
+        assert coordinator.pairing_failures == 2
+        coordinator._refused_since -= REFUSAL_PERIOD
+        await coordinator._async_poll()
+        await hass.async_block_till_done()
+    assert len(_reauth_flows(hass)) == 1
+
+
+@pytest.mark.parametrize("silent", [True, False])
+async def test_an_encrypted_link_clears_the_refusals(
+    hass: HomeAssistant,
+    config_entry_basic: MockConfigEntry,
+    proxy: FakeProxyScanner,
+    replay_transport_factory: Callable[..., Any],
+    silent: bool,
+) -> None:
+    with patch(COORDINATOR_TRANSPORT, side_effect=_failing(PairingRequired("refused", 82))):
+        coordinator = await _loaded(hass, config_entry_basic, proxy)
+        await _refused_for_long(coordinator, polls=2)
+    works = (lambda *_a, **_k: _SilentTransport([])) if silent else replay_transport_factory
+    with patch(COORDINATOR_TRANSPORT, side_effect=works):
+        await coordinator._async_poll()
+    assert coordinator.pairing_failures == 0
+    with patch(COORDINATOR_TRANSPORT, side_effect=_failing(PairingRequired("refused", 82))):
+        await coordinator._async_poll()
         await hass.async_block_till_done()
     assert coordinator.pairing_failures == 1
+    assert _reauth_flows(hass) == []
+
+
+class _AnswersOnceTransport(ReplayTransport):
+    """The pump answers the first request, then the link drops."""
+
+    async def request(self, telegram: Any, **kwargs: Any) -> Any:
+        if self.sent:
+            raise ConnectionLost("disconnected")
+        return await super().request(telegram, **kwargs)
+
+
+async def test_one_answer_closes_the_request_to_pair_again(
+    hass: HomeAssistant,
+    config_entry_basic: MockConfigEntry,
+    proxy: FakeProxyScanner,
+    replay_transport_factory: Callable[..., Any],
+) -> None:
+    """The bond works, even when the rest of the reading fails."""
+    exchanges = replay_transport_factory().exchanges
+    with patch(COORDINATOR_TRANSPORT, side_effect=_failing(PairingRequired("refused", 82))):
+        coordinator = await _loaded(hass, config_entry_basic, proxy)
+        await _refused_for_long(coordinator)
+        await hass.async_block_till_done()
+    assert len(_reauth_flows(hass)) == 1
+    with patch(COORDINATOR_TRANSPORT, side_effect=lambda *_a, **_k: _SilentTransport([])):
+        await coordinator._async_poll()
+        await hass.async_block_till_done()
+    assert len(_reauth_flows(hass)) == 1  # silence proves nothing
+    with patch(
+        COORDINATOR_TRANSPORT, side_effect=lambda *_a, **_k: _AnswersOnceTransport(exchanges)
+    ):
+        await coordinator._async_poll()
+        await hass.async_block_till_done()
+    assert coordinator.consecutive_failures > 0
+    assert not coordinator.reauth_raised
     assert _reauth_flows(hass) == []
 
 

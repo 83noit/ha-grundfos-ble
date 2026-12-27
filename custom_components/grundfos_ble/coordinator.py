@@ -112,6 +112,7 @@ from .const import (
     POLL_TIMEOUT,
     READ_BACK_TIMEOUT,
     REAUTH_BACKOFF,
+    REFUSAL_PERIOD,
     RETRY_PAUSE,
     SOFTWARE_CHECK_INTERVAL,
     SOFTWARE_CHECK_RETRY,
@@ -212,6 +213,10 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         self.poll_count = 0
         self.consecutive_failures = 0
         self.pairing_failures = 0
+        self._refused_since: float | None = None
+        """time.monotonic() of the first refusal since the last encrypted link."""
+        self._refused_soon = False
+        """That first refusal came soon after pairing."""
         self.reauth_raised = False
         self.advertising = False
         self.last_error: str | None = None
@@ -462,7 +467,6 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
                     data = await self._async_attempt(service_info, retry=False)
                 return data or self.data
         except Exception as err:
-            self._reset_pairing_evidence()
             self._record_failure(err)
             return self.data
 
@@ -492,6 +496,7 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         started = time.monotonic()
         try:
             await transport.connect()
+            self._reset_pairing_evidence()  # encrypted: whatever fails from here isn't the bond
             self.logger.debug(
                 "%s: connected via %s in %.2f s",
                 self.entry.title,
@@ -503,7 +508,6 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
             self._note_refusal(err, transport.last_source)
             return self.data
         except PairingUnsupported as err:
-            self._reset_pairing_evidence()
             self._raise_issue(
                 ISSUE_PROXY_CANNOT_PAIR, {"proxy": self._scanner_name(transport.last_source)}
             )
@@ -515,14 +519,15 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
                 return None
             # Only a refusal at the encryption step counts against the bond. A link that
             # comes up and then goes silent or drops is the radio, and must not ask the
-            # user to re-pair: a later poll on the same bond usually works again.
-            self._reset_pairing_evidence()
+            # user to re-pair: a later poll on the same bond usually works again. One that
+            # doesn't come up says nothing either way.
             self._record_failure(err)
             return self.data
         finally:
             self.last_frames = [
                 (direction, frame.hex(" ")) for direction, frame in transport.last_frames
             ]
+            self._note_link(transport)
             await transport.disconnect()
         self.last_poll_seconds = round(time.monotonic() - started, 2)
         self.last_poll_source = transport.last_source
@@ -688,6 +693,7 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
                 self.last_frames = [
                     (direction, frame.hex(" ")) for direction, frame in transport.last_frames
                 ]
+                self._note_link(transport)
                 await transport.disconnect()
         self._note_write(control, str(result.outcome), None)
         if result.control_source_changed:
@@ -1103,25 +1109,45 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
 
     def _reset_pairing_evidence(self) -> None:
         self.pairing_failures = 0
+        self._refused_since = None
+
+    def _note_link(self, transport: BleTransport) -> None:
+        """Close the request to pair again if the pump answered, whatever failed afterwards.
+
+        It never answers a link that isn't encrypted, so an answer means that the bond works.
+        """
+        if transport.reply_seen:
+            self._bond_works()
+
+    def _bond_works(self) -> None:
+        self._reset_pairing_evidence()
+        if self.reauth_raised:
+            self._close_open_reauth()
 
     def _note_refusal(self, err: PairingRequired, source: str | None) -> None:
         self._record_failure(err)
         if self.forgetful_proxy:
             return  # the repair issue says what to do; re-pairing alone would loop
         if not self._attempt_used_bonded_path(source):
-            # Refused through a path that never held the bond: says nothing about the bond.
-            self.pairing_failures = 0
-            return
-        if self.good_poll_seen and self._recently_paired():
+            return  # that path never held the bond: says nothing about it
+        now = time.monotonic()
+        if self._refused_since is None:
+            self._refused_since = now
+            self._refused_soon = self._recently_paired()
+        self.pairing_failures += 1
+        if (
+            self.pairing_failures < MAX_PAIRING_FAILURES
+            or now - self._refused_since < REFUSAL_PERIOD
+        ):
+            return  # may be the proxy having a bad moment
+        if self.good_poll_seen and self._refused_soon:
             # A bond that worked and was refused within minutes of pairing: the proxy forgot
             # it (ESP-IDF 5.5.6 does after one session). Re-pairing would only start the loop.
             self.forgetful_proxy = True
-            self.pairing_failures = 0
+            self._reset_pairing_evidence()
             self._raise_issue(ISSUE_PROXY_FORGETS_BOND, {"proxy": self._scanner_name(source)})
             return
-        self.pairing_failures += 1
-        if self.pairing_failures >= MAX_PAIRING_FAILURES:
-            self._raise_reauth(str(err))
+        self._raise_reauth(str(err))
 
     def _recently_paired(self) -> bool:
         paired_at = dt_util.parse_datetime(str(self.entry.data.get(CONF_PAIRED_AT) or ""))
@@ -1206,7 +1232,7 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         self.entry.async_start_reauth(self.hass)
 
     def _close_open_reauth(self) -> None:
-        """Close the repair after a good poll: re-pairing now would only move the bond."""
+        """Close the repair, as the bond works: re-pairing now would only move it."""
         self.reauth_raised = False
         flows = self.hass.config_entries.flow.async_progress_by_handler(
             DOMAIN, match_context={"source": SOURCE_REAUTH, "entry_id": self.entry.entry_id}
@@ -1253,9 +1279,7 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
             self._clear_issues()  # also those left from before a restart
         self.good_poll_seen = True
         self.forgetful_proxy = False
-        self._reset_pairing_evidence()
-        if self.reauth_raised:
-            self._close_open_reauth()
+        self._bond_works()
 
 
 def _mode_text(mode: int) -> str:

@@ -11,6 +11,12 @@ Notable changes, newest first. The format follows
 - The integration now tells Home Assistant and HACS its categories (climate and water) and that it
   connects over Bluetooth.
 
+### Changed
+
+- The request to pair again appears after at least three refused connections over ten minutes or
+  more, no longer after three in a row, and closes as soon as the pump answers. The notice about a
+  proxy that forgets the pairing waits for the same, no longer for a single refusal.
+
 ### Fixed
 
 - A pump that keeps announcing a button press long after it is read again. Polling now pauses for ten
