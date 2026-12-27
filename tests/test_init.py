@@ -747,7 +747,7 @@ async def test_a_pump_whose_button_flag_never_clears_is_read(
         proxy.inject(service_data=SERVICE_DATA_BUTTON)
         await hass.async_block_till_done(wait_background_tasks=True)
         assert coordinator.poll_count == 0
-        coordinator._pressed_at -= BUTTON_HOLD
+        coordinator._pressed_at -= BUTTON_HOLD + 1
         async_fire_time_changed(hass, utcnow() + timedelta(seconds=6))
         await hass.async_block_till_done(wait_background_tasks=True)
     assert coordinator.poll_count == 1
