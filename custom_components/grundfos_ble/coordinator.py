@@ -425,6 +425,11 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         """Let polling continue."""
         self._paused = False
 
+    @property
+    def poll_interval(self) -> int:
+        """Seconds between polls as things are: longer while re-pairing is outstanding."""
+        return max(self.scan_interval, REAUTH_BACKOFF) if self.reauth_raised else self.scan_interval
+
     @callback
     def _needs_poll(
         self, service_info: BluetoothServiceInfoBleak, seconds_since_last_poll: float | None
@@ -433,10 +438,9 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
             return False
         if self.hass.state is not CoreState.running:
             return False
-        interval = REAUTH_BACKOFF if self.reauth_raised else self.scan_interval
         if (
             seconds_since_last_poll is not None
-            and seconds_since_last_poll < interval
+            and seconds_since_last_poll < self.poll_interval
             and not self._poll_put_off
         ):
             return False

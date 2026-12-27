@@ -140,6 +140,7 @@ async def async_get_config_entry_diagnostics(
         },
         "polling": {
             "scan_interval": coordinator.scan_interval,
+            "interval_now": coordinator.poll_interval,
             "poll_count": coordinator.poll_count,
             "consecutive_failures": coordinator.consecutive_failures,
             "pairing_failures": coordinator.pairing_failures,

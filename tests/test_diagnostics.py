@@ -47,6 +47,7 @@ async def test_diagnostics(
     assert "connectable=True" in result["bluetooth"]["reachability"]
     assert result["bluetooth"]["advertisement"]["family"] == 52
     assert result["polling"]["poll_count"] == 1
+    assert result["polling"]["interval_now"] == 60
     assert result["polling"]["capabilities"] == []
     assert result["data"]["measurements"]["power_w"] > 0
     assert result["last_frames"][0]["direction"] == "tx"

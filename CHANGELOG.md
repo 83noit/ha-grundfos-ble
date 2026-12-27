@@ -14,6 +14,9 @@ Notable changes, newest first. The format follows
   hangs holds the others up for 20 seconds at most, a change goes ahead of waiting readings, and
   readings wait while a pump nearby is being paired.
 
+- The diagnostics give the interval between readings that applies now, which is longer while the pump
+  has to be paired again.
+
 ### Changed
 
 - Pairing no longer ends at the first press that doesn't work: for a minute, every press of the button

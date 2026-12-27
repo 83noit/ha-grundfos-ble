@@ -436,6 +436,7 @@ async def test_reauth_warns_once_backs_off_and_closes_when_polls_recover(
             await coordinator._async_poll()
         await hass.async_block_till_done()
     assert coordinator.reauth_raised
+    assert coordinator.poll_interval == 600
     assert caplog.text.count("needs pairing again") == 1
     assert len(_reauth_flows(hass)) == 1
     info = coordinator._last_service_info
@@ -446,6 +447,7 @@ async def test_reauth_warns_once_backs_off_and_closes_when_polls_recover(
         await coordinator._async_poll()
         await hass.async_block_till_done()
     assert not coordinator.reauth_raised
+    assert coordinator.poll_interval == 60
     assert _reauth_flows(hass) == []
     assert coordinator.pairing_failures == 0
 
