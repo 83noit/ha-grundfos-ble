@@ -617,6 +617,41 @@ async def test_a_timeout_is_retried_once_on_a_fresh_connection(
     assert coordinator.data.measurements is not None
 
 
+@pytest.mark.parametrize(
+    ("errors", "connections", "read"),
+    [
+        ([ConnectionLost("dropped while subscribing")], 2, True),
+        ([ConnectionLost("dropped"), ConnectionLost("dropped")], 2, False),
+        # Out of reach: the transport made its own attempts, and other pumps are waiting.
+        ([GrundfosConnectionError("no slot")], 1, False),
+    ],
+)
+async def test_a_link_lost_while_connecting_gets_one_fresh_connection(
+    hass: HomeAssistant,
+    config_entry_basic: MockConfigEntry,
+    proxy: FakeProxyScanner,
+    replay_transport_factory: Callable[..., Any],
+    errors: list[Exception],
+    connections: int,
+    read: bool,
+) -> None:
+    made: list[Any] = []
+
+    def factory(*_args: Any, **_kwargs: Any) -> Any:
+        number = len(made)
+        good = number >= len(errors)
+        made.append(replay_transport_factory() if good else _FailingTransport(errors[number]))
+        return made[-1]
+
+    with patch(COORDINATOR_TRANSPORT, side_effect=factory):
+        coordinator = await _loaded(hass, config_entry_basic, proxy)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(made) == connections
+    assert coordinator.poll_count == 1
+    assert (coordinator.data.measurements is not None) is read
+    assert coordinator.consecutive_failures == (0 if read else 1)
+
+
 async def test_each_connection_attempt_asks_for_the_best_path(
     hass: HomeAssistant,
     config_entry_basic: MockConfigEntry,
