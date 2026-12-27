@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 from collections.abc import Callable, Generator
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -35,17 +36,21 @@ from custom_components.grundfos_ble.const import (
     READ_BACK_TIMEOUT,
     WRITE_TIMEOUT,
 )
-from custom_components.grundfos_ble.control import permissions_from
+from custom_components.grundfos_ble.control import holds_write, permissions_from
 from custom_components.grundfos_ble.diagnostics import async_get_config_entry_diagnostics
 from grundfos_ble import (
     ALPHA2_GO,
     ALPHA3,
     ALPHA_HWR,
+    Command,
     ConnectionLost,
     ControlMode,
+    GrundfosConnectionError,
     RequestTimeout,
     WritePermissions,
 )
+from grundfos_ble.genibus.classic import command
+from grundfos_ble.genibus.objects import ObjectRef, get_request, set_request
 from grundfos_ble.genibus.telegram import Telegram
 from grundfos_ble.testing import SimulatedPump
 
@@ -92,6 +97,16 @@ class Pump(SimulatedPump):
     silent: frozenset[str] = frozenset()
     """Objects that get no answer, which closes the link."""
 
+    drops: int = 0
+    """How many links are still to be lost ..."""
+    drops_at: int = 0
+    """... each at its request of this number (0 is the first)."""
+    _asked: int = 0
+
+    async def connect(self) -> None:
+        self._asked = 0
+        await super().connect()
+
     def _get(self, ref: str) -> bytes:
         if ref in self.silent:
             self.connected = False
@@ -102,6 +117,11 @@ class Pump(SimulatedPump):
         if self.hold is not None and self.waiting is not None:
             self.waiting.set()
             await self.hold.wait()
+        self._asked += 1
+        if self.drops and self._asked > self.drops_at:
+            self.drops -= 1
+            self.connected = False
+            raise ConnectionLost("dropped")
         return await super().request(telegram, **kwargs)
 
     def pause(self) -> None:
@@ -732,6 +752,129 @@ async def test_a_link_lost_before_sending_changes_nothing(
     assert not coordinator.must_read
 
 
+@pytest.mark.parametrize("drops_at", [0, 1, 2])
+async def test_a_link_lost_before_sending_is_tried_once_more(
+    hass: HomeAssistant, proxy: FakeProxyScanner, pump: Pump, drops_at: int
+) -> None:
+    """Lost while asking which pump it is (0), or in the checks that come before the change."""
+    coordinator = await _load(hass, _entry(ALLOWED), proxy)
+    connects = pump.connects
+    pump.drops, pump.drops_at = 1, drops_at
+    await _switch(hass, "maximum_flow_limiter", True)
+    assert [ref for ref, _ in pump.sets] == [MAX_LIMITER]
+    assert pump.connects == connects + 2
+    assert coordinator.last_write["outcome"] == "applied"
+    assert _state(hass, "switch.test_pump_maximum_flow_limiter") == "on"
+    assert not pump.connected
+
+
+async def test_a_link_lost_before_sending_twice_is_not_tried_again(
+    hass: HomeAssistant, proxy: FakeProxyScanner, pump: Pump
+) -> None:
+    coordinator = await _load(hass, _entry(ALLOWED), proxy)
+    connects = pump.connects
+    pump.drops = 5
+    with pytest.raises(HomeAssistantError) as err:
+        await _switch(hass, "maximum_flow_limiter", True)
+    assert err.value.translation_key == "not_sent"
+    assert pump.connects == connects + 2
+    assert pump.sets == []
+    assert not coordinator.must_read
+
+
+async def test_a_pump_that_cannot_be_reached_is_not_tried_again(
+    hass: HomeAssistant, proxy: FakeProxyScanner, pump: Pump
+) -> None:
+    """The transport has made its own attempts by then."""
+    coordinator = await _load(hass, _entry(ALLOWED), proxy)
+    connect = AsyncMock(side_effect=GrundfosConnectionError("no slot"))
+    with patch.object(pump, "connect", connect), pytest.raises(HomeAssistantError) as err:
+        await coordinator.async_write("autonight", lambda p: p.set_autonight(True))
+    assert err.value.translation_key == "not_sent"
+    connect.assert_awaited_once()
+
+
+async def test_the_second_try_makes_every_check_again(
+    hass: HomeAssistant, proxy: FakeProxyScanner, pump: Pump
+) -> None:
+    coordinator = await _load(hass, _entry(ALLOWED), proxy)
+    running = pump.data(RUNNING)
+
+    async def change(p: Any) -> Any:
+        if pump.data(RUNNING) == running:
+            pump.put(RUNNING, running[:1] + b"\x01" + running[2:])  # stopped between the tries
+            pump.connected = False
+        return await p.set_flow_limiter(maximum=True, enabled=True)
+
+    with pytest.raises(ServiceValidationError) as err:
+        await coordinator.async_write("max_flow_limiter", change)
+    assert err.value.translation_key == "refused_stopped"
+    assert pump.sets == []
+
+
+@pytest.mark.parametrize(
+    "lost", [lambda p: p.lose_reply.add(MAX_LIMITER), lambda p: p.lose_request.add(MAX_LIMITER)]
+)
+async def test_a_change_that_may_have_arrived_is_never_sent_again(
+    hass: HomeAssistant, proxy: FakeProxyScanner, pump: Pump, lost: Callable[[Pump], None]
+) -> None:
+    coordinator = await _load(hass, _entry(ALLOWED), proxy)
+    lost(pump)
+    tries = 0
+
+    async def change(p: Any) -> Any:
+        nonlocal tries
+        tries += 1
+        pump.log.clear()
+        pump.unreachable = True
+        return await p.set_flow_limiter(maximum=True, enabled=True)
+
+    with pytest.raises(HomeAssistantError) as err:
+        await coordinator.async_write("max_flow_limiter", change)
+    assert err.value.translation_key == "unknown"
+    assert tries == 1
+    assert pump.log.count(f"SET {MAX_LIMITER}") == 1
+    assert coordinator.must_read
+
+
+SET_FRAME = Telegram.request(set_request(ObjectRef(90, 8), 1, 1, b"\x01")).encode()
+GET_FRAME = Telegram.request(get_request(ObjectRef(90, 8))).encode()
+
+
+@pytest.mark.parametrize(
+    ("frames", "key"),
+    [
+        (deque([("tx", GET_FRAME), ("tx", SET_FRAME)]), "unknown"),
+        (deque([("tx", GET_FRAME)] * 4, maxlen=4), "not_sent"),  # an older one may be missing
+    ],
+)
+async def test_the_frames_are_believed_over_the_exception(
+    hass: HomeAssistant, proxy: FakeProxyScanner, pump: Pump, frames: Any, key: str
+) -> None:
+    coordinator = await _load(hass, _entry(ALLOWED), proxy)
+    tries = 0
+
+    async def change(p: Any) -> Any:
+        nonlocal tries
+        tries += 1
+        pump.last_frames = frames
+        raise ConnectionLost("dropped")
+
+    with pytest.raises(HomeAssistantError) as err:
+        await coordinator.async_write("autonight", change)
+    assert err.value.translation_key == key
+    assert tries == 1
+
+
+def test_only_questions_count_as_nothing_written() -> None:
+    stop = Telegram.request(command(Command.STOP)).encode()
+    assert not holds_write([("tx", GET_FRAME), ("rx", SET_FRAME)])
+    assert not holds_write([])
+    assert holds_write([("tx", GET_FRAME), ("tx", SET_FRAME)])
+    assert holds_write([("tx", stop)])
+    assert holds_write([("tx", b"\x27\x00")])  # unreadable: can't be sure
+
+
 # --- Several changes in a row, and readings that fall short ---
 
 
@@ -871,5 +1014,6 @@ async def test_pairing_reports_a_link_that_stays_busy(
 
 
 def test_pairing_waits_longer_than_a_change_can_take() -> None:
-    assert LINK_TIMEOUT > WRITE_TIMEOUT + READ_BACK_TIMEOUT + 30
+    # Two tries, each with a connection that times out twice and one silent request, and a turn.
+    assert LINK_TIMEOUT > 2 * 31 + WRITE_TIMEOUT + READ_BACK_TIMEOUT + 30
     assert LINK_TIMEOUT > 2 * POLL_TIMEOUT

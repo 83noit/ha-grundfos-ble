@@ -122,6 +122,7 @@ from .const import (
 from .control import (
     ControlFacts,
     SetpointRange,
+    holds_write,
     mode_name,
     permissions_from,
     read_limiter_range,
@@ -165,6 +166,19 @@ class PumpData:
     """time.monotonic() of the successful poll."""
     read: frozenset[str] = frozenset()
     """The optional capabilities this poll read."""
+
+
+@dataclass(slots=True)
+class _Change:
+    """One change to the pump and how far it got."""
+
+    send: Callable[[GrundfosPump], Awaitable[WriteResult]]
+    mode: ControlMode | None
+    starts: bool
+    pump: GrundfosPump | None = None
+    """The pump it was tried on, once that is known to be the right one."""
+    maybe_sent: bool = False
+    deadline: float | None = None
 
 
 class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
@@ -610,7 +624,7 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         try:
             self._claim(control, request)
             task = self.hass.async_create_task(
-                self._async_write_now(control, change, mode, starts),
+                self._async_write_now(control, _Change(change, mode, starts)),
                 f"{DOMAIN} change",
                 eager_start=False,
             )
@@ -635,57 +649,54 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         if not task.cancelled():
             task.exception()  # seen, even when the caller has gone
 
-    async def _async_write_now(
-        self,
-        control: str,
-        change: Callable[[GrundfosPump], Awaitable[WriteResult]],
-        mode: ControlMode | None,
-        starts: bool,
-    ) -> WriteResult:
-        """Connect, make sure which pump this is, send the change once and read back."""
+    async def _async_write_now(self, control: str, change: _Change) -> WriteResult:
+        """Connect, make sure which pump this is, send the change once and read back.
+
+        When the link fails while it is certain that nothing was sent, all of it is done once more
+        on a fresh connection, checks included.
+        """
         transport: BleTransport | None = None
-        maybe_sent = False
         try:
             transport = self._transport()
-            # Without a profile the library writes nothing until the pump has said what it is.
-            pump = GrundfosPump(transport, permissions=self.permissions)
-            await transport.connect()
-            identity = await pump.read_identity(strings=False)
-            if identity.profile is not self.profile:
-                raise self._error("other_pump")
             try:
-                maybe_sent = True
-                async with asyncio.timeout(WRITE_TIMEOUT):
-                    result = await change(pump)
-            except WriteFailed as err:
-                if err.may_be_below_minimum:
-                    self._raise_below_minimum()  # the reading below may close it again
-                raise
-            except GrundfosError:
-                maybe_sent = False  # the library's promise: nothing was sent
-                raise
-            except BaseException:
-                if mode is not None:
-                    self._raise_below_minimum()  # cut off: only a reading can tell
-                raise
+                try:
+                    result = await self._async_send(transport, change)
+                except (RequestTimeout, ConnectionLost) as err:  # what a reading retries on
+                    if self._closing or not self._surely_unsent(transport, change):
+                        raise
+                    self.logger.debug(
+                        "%s: nothing sent yet, trying again after %s",
+                        self.entry.title,
+                        scrub(str(err)),
+                    )
+                    change.pump = None
+                    await transport.disconnect()
+                    await asyncio.sleep(RETRY_PAUSE)
+                    transport = self._transport()
+                    result = await self._async_send(transport, change)
             finally:
-                self._check_start = starts and maybe_sent
-                await self._async_read_back(pump, sent=maybe_sent)
+                if change.pump is not None:
+                    self._check_start = change.starts and change.maybe_sent
+                    await self._async_read_back(change.pump, sent=change.maybe_sent)
         except WriteFailed as err:
             self._note_write(control, str(err.outcome), err)
             raise self._write_error(err) from err
         except (WriteRefused, NotSupported) as err:
             self._note_write(control, "refused", err)
             # A flow limit is in the same units as constant flow's setpoint.
-            key, values = refusal(err, ControlMode.CONSTANT_FLOW if mode is None else mode)
+            key, values = refusal(
+                err, ControlMode.CONSTANT_FLOW if change.mode is None else change.mode
+            )
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key=key,
                 translation_placeholders={"name": self.entry.title, **values},
             ) from err
         except (GrundfosError, BleakError, TimeoutError) as err:
-            self._note_write(control, str(WriteOutcome.UNKNOWN) if maybe_sent else "not sent", err)
-            if maybe_sent:
+            self._note_write(
+                control, str(WriteOutcome.UNKNOWN) if change.maybe_sent else "not sent", err
+            )
+            if change.maybe_sent:
                 raise self._error("unknown") from err
             raise self._error("not_sent", reason=scrub(str(err)) or type(err).__name__) from err
         finally:
@@ -701,6 +712,44 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
                 "%s: changing %s also changed what controls the pump", self.entry.title, control
             )
         return result
+
+    async def _async_send(self, transport: BleTransport, change: _Change) -> WriteResult:
+        """Connect, make sure which pump this is and send the change once."""
+        # Without a profile the library writes nothing until the pump has said what it is.
+        pump = GrundfosPump(transport, permissions=self.permissions)
+        await transport.connect()
+        identity = await pump.read_identity(strings=False)
+        if identity.profile is not self.profile:
+            raise self._error("other_pump")
+        change.pump = pump
+        if change.deadline is None:
+            change.deadline = self.hass.loop.time() + WRITE_TIMEOUT
+        try:
+            change.maybe_sent = True
+            async with asyncio.timeout_at(change.deadline):
+                return await change.send(pump)
+        except WriteFailed as err:
+            if err.may_be_below_minimum:
+                self._raise_below_minimum()  # the reading that follows may close it again
+            raise
+        except GrundfosError:
+            # The library's promise is that nothing was sent; believe the frames over it.
+            change.maybe_sent = holds_write(transport.last_frames)
+            if change.maybe_sent and change.mode is not None:
+                self._raise_below_minimum()
+            raise
+        except BaseException:
+            if change.mode is not None:
+                self._raise_below_minimum()  # cut off: only a reading can tell
+            raise
+
+    @staticmethod
+    def _surely_unsent(transport: BleTransport, change: _Change) -> bool:
+        """Whether nothing can have reached the pump: neither the library nor the frames say so."""
+        frames = transport.last_frames
+        if len(frames) == getattr(frames, "maxlen", None):
+            return False  # the record is full, so an older frame may be missing
+        return not change.maybe_sent and not holds_write(frames)
 
     def _write_error(self, err: WriteFailed) -> HomeAssistantError:
         keys = {

@@ -7,7 +7,7 @@ options form needs to offer them.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 import logging
 import math
@@ -28,6 +28,8 @@ from grundfos_ble import (
     setpoint_display,
     setpoint_wire,
 )
+from grundfos_ble.genibus.apdu import DataClass, Operation
+from grundfos_ble.genibus.telegram import Telegram
 from grundfos_ble.registry.base import Profile
 
 from .const import (
@@ -48,6 +50,20 @@ SETPOINT_STEPS = {"m": 0.1, "rpm": 1.0, "m³/h": 0.05}
 def mode_name(mode: int) -> str:
     """Return the option and translation key of a control mode."""
     return ControlMode(mode).name.lower()
+
+
+def holds_write(frames: Iterable[tuple[str, bytes]]) -> bool:
+    """Whether recorded traffic holds anything sent that isn't plainly a question."""
+    for direction, frame in frames:
+        if direction != "tx":
+            continue
+        try:
+            apdus = Telegram.decode(frame).apdus
+        except ProtocolError:
+            return True
+        if any(a.op != Operation.GET or a.data_class == DataClass.COMMANDS for a in apdus):
+            return True
+    return False
 
 
 def permissions_from(options: Mapping[str, Any], profile: Profile) -> WritePermissions:

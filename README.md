@@ -175,6 +175,7 @@ Grundfos GO app.
 
 They show what the pump reports, never what you asked for. A change waits for a running reading to
 finish, is sent once, and the pump is read again straight away; that usually takes several seconds.
+If the connection fails before anything was sent, it's tried once more; after that, never.
 If it doesn't work, you get an error that says whether anything changed. If the result isn't known,
 nothing more is sent until the pump has been read again.
 

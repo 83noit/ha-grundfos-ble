@@ -74,12 +74,13 @@ The pump advertises every ~8 s, so an advert this old most likely means it lost 
 thermostat or timer cut it); polling then only adds a failure against the proxy. The pump is
 declared gone later, after ADVERT_STALE_SECONDS."""
 WRITE_TIMEOUT: Final = 120.0
-"""Upper bound on one change once connected. A change confirms itself well inside it; one that is
-cut off counts as unknown."""
+"""Upper bound on one change once connected, a second try included. A change confirms itself well
+inside it; one that is cut off counts as unknown."""
 READ_BACK_TIMEOUT: Final = 40.0
-LINK_TIMEOUT: Final = 240.0
-"""How long pairing waits for the link: longer than a change with its read-back may hold it."""
 """Most seconds spent reading the pump right after a change, a reconnection included."""
+LINK_TIMEOUT: Final = 300.0
+"""How long pairing waits for the link: longer than a change may hold it, with a second try, its
+read-back and its wait for a turn at the radio."""
 FAILURES_BEFORE_UNAVAILABLE: Final = 3
 """Consecutive failed polls before entities report unavailable (one or two misses are noise)."""
 FORGETFUL_PROXY_WINDOW: Final = 1800.0

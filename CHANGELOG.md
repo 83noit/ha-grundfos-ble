@@ -19,6 +19,8 @@ Notable changes, newest first. The format follows
 
 ### Fixed
 
+- A change whose connection fails before anything was sent is tried once more, all checks included. A
+  change that may have reached the pump is still never sent again.
 - A pump that keeps announcing a button press long after it is read again. Polling now pauses for ten
   seconds after a press, not for as long as the pump announces it.
 
