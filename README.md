@@ -39,9 +39,9 @@ This project has nothing to do with Grundfos.
   connect, so they can't be used for this pump. **One connecting proxy that's clearly closest
   to the pump** works best: the pairing belongs to the proxy that made it, and Home Assistant
   might try a different one.
-- An ESPHome on that proxy that's new enough to pair, and not one built with ESP-IDF 5.5.6
-  (ESPHome 2026.10), which forgets a pairing after one connection. The integration opens a
-  repair issue if it spots either.
+- An ESPHome on that proxy that's new enough to pair, but not 2026.10, which forgets a pairing
+  after one connection. ESPHome 2026.11 fixed that. The integration opens a repair issue if it
+  spots either problem.
 - The pump switched on. Lots of setups switch the pump through a thermostat. That's fine: the
   sensors go unavailable while the pump is off and come back when it does. But you need it on
   to pair.
@@ -312,10 +312,12 @@ actions:
   as soon as the pump answers one. Only refusals through the proxy that holds the bond count. Nobody has seen
   the pump lose a bond by itself, and re-pairing hasn't been tried on real hardware yet, so
   please open an issue if you see this.
-- **Repair "… forgets the pairing".** After a good reading, the pump started turning the proxy away
-  within half an hour of pairing, and kept doing so for ten minutes. ESP-IDF 5.5.6 (ESPHome 2026.10) proxies forget a pairing after one
-  connection. Build the proxy with a different version, or reboot it, then *Reconfigure*. The
-  diagnostics list each proxy's model and ESPHome version.
+- **Repair "… forgets the pairing".** After a good reading, the pump started turning the proxy
+  away within half an hour of pairing, and kept doing so for ten minutes. Proxies on ESPHome
+  2026.10 (ESP-IDF 5.5.6) forget a pairing after one connection. Update the proxy to ESPHome
+  2026.11 or newer, then *Reconfigure*. Firmware built on Windows or with PlatformIO doesn't get
+  that fix: build it another way, or stay on ESPHome 2026.9. The diagnostics list each proxy's
+  model and ESPHome version.
 - **Repair "… cannot pair".** The proxy's ESPHome can't pair; update it.
 - **Repair "… has not answered for an hour".** The pump is advertising but every reading fails.
   Close the Grundfos GO app, restart the proxy, or *Reconfigure*.

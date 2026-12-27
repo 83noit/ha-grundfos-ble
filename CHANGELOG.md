@@ -6,6 +6,11 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The repair for a proxy that forgets its pairing now says to update the proxy to ESPHome 2026.11
+  or newer, which has the fix.
+
 ## [0.6.0b3] - 2026-12-27
 
 Beta: steadier Bluetooth connections, above all with several pumps or a slow proxy. What Home
