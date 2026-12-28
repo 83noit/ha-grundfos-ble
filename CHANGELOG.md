@@ -6,10 +6,18 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
+Everything in 0.6.0b1 to 0.6.0b3 below: control of an ALPHA2 GO, off until you allow it, and
+steadier Bluetooth connections. Upgrading changes nothing on the pump by itself. The ALPHA HWR and
+the ALPHA3 stay read-only. 0.6.0b3 has run on a real ALPHA2 GO; several pumps sharing a proxy have
+only been tried simulated. Plus:
+
 ### Changed
 
 - The repair for a proxy that forgets its pairing now says to update the proxy to ESPHome 2026.11
   or newer, which has the fix.
+- Needs grundfos-ble 0.8.0.
 
 ## [0.6.0b3] - 2026-12-27
 
@@ -410,7 +418,8 @@ Beta, for testing on real hardware before 0.2.0. Needs grundfos-ble 0.2.0.
 - First public release: reads a Grundfos ALPHA2 GO over Bluetooth LE through an ESPHome
   Bluetooth proxy. Read-only.
 
-[Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.6.0b3...HEAD
+[Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/83noit/ha-grundfos-ble/compare/v0.6.0b3...v0.6.0
 [0.6.0b3]: https://github.com/83noit/ha-grundfos-ble/compare/v0.6.0b2...v0.6.0b3
 [0.6.0b2]: https://github.com/83noit/ha-grundfos-ble/compare/v0.6.0b1...v0.6.0b2
 [0.6.0b1]: https://github.com/83noit/ha-grundfos-ble/compare/v0.5.0...v0.6.0b1
