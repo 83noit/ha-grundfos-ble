@@ -12,8 +12,8 @@ Assistant, over Bluetooth LE. Local, no cloud, no account. It talks to the pump 
 language (GENIbus).
 
 You get sensors for flow, head, power, speed, voltage, temperatures, control mode, setpoint,
-alarms and warnings. It only reads, unless you [allow control](#control) of an ALPHA2 GO (in
-beta): then you can also change its mode, setpoints, flow limiters and AutoNight, and start or
+alarms and warnings. It only reads, unless you [allow control](#control) of an ALPHA2 GO:
+then you can also change its mode, setpoints, flow limiters and AutoNight, and start or
 stop it.
 
 It's built on the [grundfos-ble](https://github.com/83noit/grundfos-ble) library, which
@@ -158,7 +158,7 @@ The same form has *Allow control*, for a pump that can be changed.
 mistakes in them. If something has to keep the water moving, such as a wood stove or a solid-fuel
 boiler, protect it with something that works without Home Assistant.
 
-Control is in beta and works on the **ALPHA2 GO** only. It was tried from Home Assistant on one, an
+Control is new and works on the **ALPHA2 GO** only. It was tried from Home Assistant on one, an
 XX-75: constant curve and constant pressure with their setpoints, AutoNight and the maximum flow
 limiter. The library's own test covered the rest on that pump; from Home Assistant, the other modes,
 the minimum flow limiter, Start and Stop have only been run against a simulated pump so far.
@@ -352,7 +352,7 @@ actions:
 
 - Alpha, built in my spare time for my own setup: see
   [SUPPORT.md](https://github.com/83noit/ha-grundfos-ble/blob/main/SUPPORT.md) for what to expect.
-- Control is in beta, and for the ALPHA2 GO only: see [Control](#control).
+- Control is new, and for the ALPHA2 GO only: see [Control](#control).
 - ESPHome Bluetooth proxies are what's tested here. A local Linux (BlueZ) adapter can pair
   since 0.1.2, and an ALPHA3 owner polls through a USB one, but a built-in adapter may drop polls, which show up
   as gaps in the history. An ESPHome proxy near the pump is the way to go. When you pair

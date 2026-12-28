@@ -12,9 +12,10 @@ hardware. The surest way to get something in is a pull request, and I'm happy to
 
 ## Features
 
-The integration reads the pump; it doesn't control it. Changing settings, or starting and
-stopping the pump, is off the table for now. Requests for that are still welcome as ideas for
-later, but nobody's working on them in the meantime.
+The integration reads the pump, and can change an ALPHA2 GO if you
+[allow it](https://github.com/83noit/ha-grundfos-ble#control). The ALPHA HWR and the ALPHA3 stay
+read-only until an owner has run the library's
+[write test](https://github.com/83noit/grundfos-ble#testing-writes-on-your-pump) on one.
 
 ## Hardware
 
