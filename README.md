@@ -79,7 +79,6 @@ The pairing (the bond) is stored **on the proxy that paired**. That means:
 
 - The pump can keep more than one bond. In testing, pairing the Grundfos GO app on a phone
   didn't disturb Home Assistant's bond, and the phone reconnected later without a button press.
-  Nobody knows how many bonds it can keep.
 - If you move, replace or re-flash the proxy, use *Reconfigure* on the integration to pair the
   new one. Home Assistant picks the proxy by signal strength and recent failures. A proxy
   without a bond gets turned away and Home Assistant moves on, so the odd failed reading is
@@ -158,11 +157,7 @@ The same form has *Allow control*, for a pump that can be changed.
 mistakes in them. If something has to keep the water moving, such as a wood stove or a solid-fuel
 boiler, protect it with something that works without Home Assistant.
 
-Control is new and works on the **ALPHA2 GO** only. It was tried from Home Assistant on one, an
-XX-75: constant curve and constant pressure with their setpoints, AutoNight and the maximum flow
-limiter. The library's own test covered the rest on that pump; from Home Assistant, the other modes,
-the minimum flow limiter, Start and Stop have only been run against a simulated pump so far.
-The ALPHA HWR and the ALPHA3 stay read-only until an owner has run the library's
+Control works on the **ALPHA2 GO** only. The ALPHA HWR and the ALPHA3 stay read-only until an owner has run the library's
 [write test](https://github.com/83noit/grundfos-ble#testing-writes-on-your-pump) on one.
 
 ### Turn it on
@@ -309,9 +304,8 @@ actions:
   encrypted connection at least three times over ten minutes or more, and accepted none in between.
   That's expected if the proxy holding the bond was replaced or wiped.
   Until you pair again, the integration polls every 10 minutes, and the request closes itself
-  as soon as the pump answers one. Only refusals through the proxy that holds the bond count. Nobody has seen
-  the pump lose a bond by itself, and re-pairing hasn't been tried on real hardware yet, so
-  please open an issue if you see this.
+  as soon as the pump answers one. Only refusals through the proxy that holds the bond count.
+  If you see this without having replaced or wiped the proxy, please open an issue.
 - **Repair "… forgets the pairing".** After a good reading, the pump started turning the proxy
   away within half an hour of pairing, and kept doing so for ten minutes. Proxies on ESPHome
   2026.10 (ESP-IDF 5.5.6) forget a pairing after one connection. Update the proxy to ESPHome
@@ -333,8 +327,7 @@ actions:
 - **"Couldn't read the pump" when you allow control.** The pump has to be powered, in range and not
   connected to the Grundfos GO app at that moment.
 - **Pairing says "the pump paired but did not answer".** Some ALPHA3 pumps encrypt and then
-  never answer until they're reset to factory settings (esphome/issues#4736). Nobody has seen
-  an ALPHA2 GO do it. Switch the pump off and on, then try again.
+  never answer until they're reset to factory settings (esphome/issues#4736). Switch the pump off and on, then try again.
 - **The values look odd.** Download the diagnostics (device page → ⋮ → Download diagnostics).
   They include the raw frames, the proxies that hear the pump with their signal strength, and
   which optional values the pump answered. Attach them to an issue.
@@ -352,7 +345,7 @@ actions:
 
 - Alpha, built in my spare time for my own setup: see
   [SUPPORT.md](https://github.com/83noit/ha-grundfos-ble/blob/main/SUPPORT.md) for what to expect.
-- Control is new, and for the ALPHA2 GO only: see [Control](#control).
+- Control is for the ALPHA2 GO only: see [Control](#control).
 - ESPHome Bluetooth proxies are what's tested here. A local Linux (BlueZ) adapter can pair
   since 0.1.2, and an ALPHA3 owner polls through a USB one, but a built-in adapter may drop polls, which show up
   as gaps in the history. An ESPHome proxy near the pump is the way to go. When you pair

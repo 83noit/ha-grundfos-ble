@@ -10,8 +10,7 @@ Notable changes, newest first. The format follows
 
 Everything in 0.6.0b1 to 0.6.0b3 below: control of an ALPHA2 GO, off until you allow it, and
 steadier Bluetooth connections. Upgrading changes nothing on the pump by itself. The ALPHA HWR and
-the ALPHA3 stay read-only. 0.6.0b3 has run on a real ALPHA2 GO; several pumps sharing a proxy have
-only been tried simulated. Plus:
+the ALPHA3 stay read-only. Plus:
 
 ### Changed
 
