@@ -139,9 +139,12 @@ ble_advert_filter:
 | Alarm code, Warning code | One of Grundfos's error codes, or `none` when all is well. Read over the connection. |
 | Media temperature | The pump's own estimate of the water temperature. |
 | Connected | Diagnostic: on while the pump is advertising and recent readings worked. |
-| Voltage, Differential pressure, DC-link voltage, Current, DC power, Ambient temperature, PCB temperature, Running time in the last 24 h, Powered time since commissioning, Power-ups, Operation mode, flow limits, AutoNight, limiter flags, Starts in the last 24 h, Signal strength | Off by default; turn on the ones you want. DC power and the temperature slots are decoded from recorded traffic and marked unconfirmed. |
-| Energy | Total energy, kept by the pump; it survives a power cut. |
-| Start count, Operating time since commissioning, Current run time | Diagnostic counters. The first two count since the pump was first set up; the run time starts again at every power-up. |
+| Voltage, Differential pressure, DC-link voltage, Current, DC power, Ambient temperature, PCB temperature, Running time in the last 24 h, Operating time since commissioning, Powered time since commissioning, Power-ups, Operation mode, flow limits, AutoNight, limiter flags, Starts in the last 24 h, Signal strength | Off by default; turn on the ones you want. DC power and the temperature slots are decoded from recorded traffic and marked unconfirmed. |
+| Energy | Total energy, kept by the pump. |
+| Start count, Current run time | Diagnostic counters. The first counts since the pump was first set up; the run time starts again at every start. |
+
+**If a plug, relay or thermostat switches the pump's power**, the operating time, powered time and
+energy can fall back when it goes off: see [Pumps whose power is switched](docs/switched-pumps.md).
 
 ## Options
 

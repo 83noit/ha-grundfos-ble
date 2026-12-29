@@ -12,7 +12,7 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.grundfos_ble.const import DOMAIN
-from custom_components.grundfos_ble.sensor import _enum_name, _fault
+from custom_components.grundfos_ble.sensor import SENSORS, _enum_name, _fault
 from grundfos_ble import (
     ControlMode,
     ErrorCode,
@@ -97,6 +97,8 @@ async def test_all_optional_objects_feed_entities(
         ("sensor", "operation_mode", "test_pump_operation_mode"),
         ("sensor", "max_flow_limit", "test_pump_maximum_flow_limit"),
         ("sensor", "min_flow_limit", "test_pump_minimum_flow_limit"),
+        ("sensor", "operating_time", "test_pump_operating_time_since_commissioning"),
+        ("sensor", "power_on_time", "test_pump_power_on_time"),
         ("sensor", "starts_last_24h", "test_pump_starts_24h"),
         ("sensor", "pcb_temperature", "test_pump_pcb_temperature"),
         ("sensor", "signal_strength", "test_pump_signal_strength"),
@@ -137,9 +139,8 @@ async def test_all_optional_objects_feed_entities(
     assert float(state("sensor.test_pump_maximum_flow_limit")) == 2.0
     assert float(state("sensor.test_pump_minimum_flow_limit")) == 0.7
     assert state("sensor.test_pump_start_count") == "16"
-    assert float(state("sensor.test_pump_operating_time_since_commissioning")) == pytest.approx(
-        2.0
-    )  # 7200 s shown in h
+    # In seconds here: registered above without the suggested hours.
+    assert float(state("sensor.test_pump_operating_time_since_commissioning")) == 7200
     assert state("sensor.test_pump_starts_24h") == "3"
     assert float(state("sensor.test_pump_pcb_temperature")) == 39.0
     assert float(state("sensor.test_pump_energy")) == 12.5
@@ -153,8 +154,22 @@ async def test_all_optional_objects_feed_entities(
         entry = registry.async_get(f"sensor.test_pump_{object_id}")
         assert entry is not None
         assert entry.entity_category is EntityCategory.DIAGNOSTIC
+    # The pump can fall back to an older value of these after a power cut.
+    for object_id in ("operating_time_since_commissioning", "energy", "power_on_time"):
+        counter = hass.states.get(f"sensor.test_pump_{object_id}")
+        assert counter is not None
+        assert counter.attributes["state_class"] == "total"
+        assert "last_reset" not in counter.attributes
     assert state("binary_sensor.test_pump_maximum_flow_limiter") == "off"
     assert state("binary_sensor.test_pump_minimum_flow_limiter") == "on"
+
+
+def test_operating_time_is_off_by_default() -> None:
+    enabled = {d.key: d.entity_registry_enabled_default for d in SENSORS}
+    assert not enabled["operating_time"]
+    assert enabled["energy"]
+    assert enabled["start_count"]
+    assert enabled["last_cycle_time"]
 
 
 async def test_recovery_after_failures_is_logged_once(

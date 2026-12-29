@@ -6,6 +6,25 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A repair notice when the operating time keeps missing the pump's short runs because its power is
+  cut before it saves them. It appears after three such runs, only if you have that sensor turned
+  on, and links to what you can do. If you ignore it, it stays ignored.
+
+### Changed
+
+- *Operating time since commissioning* is off by default on newly added pumps, because it can stay
+  far too low when the pump's power is switched. Pumps you already have keep it. See
+  [Pumps whose power is switched](docs/switched-pumps.md), a new page
+  ([#16](https://github.com/83noit/ha-grundfos-ble/issues/16)).
+
+### Fixed
+
+- Home Assistant no longer warns that the energy or the operating time is "not strictly
+  increasing". The pump can fall back to an older value of these after a power cut, so they and the
+  powered time are now recorded as totals that can go down.
+
 ## [0.6.0] - 2026-12-28
 
 Everything in 0.6.0b1 to 0.6.0b3 below: control of an ALPHA2 GO, off until you allow it, and

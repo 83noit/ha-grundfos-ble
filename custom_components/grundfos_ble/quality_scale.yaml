@@ -144,7 +144,8 @@ rules:
       that forgets its pairing after one session, a proxy that cannot pair, an hour of
       failed polls while the pump is heard, and data in a version this integration can't read
       (usually after a pump software update); each closes after the next good poll. With control
-      allowed, two more cover a stopped pump and one that may run below its owner's minimum.
+      allowed, two more cover a stopped pump and one that may run below its owner's minimum. One
+      more says when the operating time, if shown, misses the pump's short runs.
   stale-devices:
     status: exempt
     comment: One static device per config entry, tied to its lifecycle.

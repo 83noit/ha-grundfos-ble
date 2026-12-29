@@ -98,6 +98,10 @@ SOFTWARE_CHECK_TIMEOUT: Final = 10.0
 """Most seconds the software read may add to a poll, which must end within POLL_TIMEOUT."""
 MAX_SILENT_BACKOFF: Final = 32
 """Most polls an optional object that went silent is skipped for (1, 2, 4 ... 32)."""
+UNCOUNTED_RUNS_BEFORE_ISSUE: Final = 3
+"""Runs in a row missing from the pump's operating time before a repair issue."""
+SAVED_TIME_TOLERANCE: Final = 2
+"""Seconds the saved operating time may seem to move, as the pump rounds both its counters."""
 
 ISSUE_PROXY_FORGETS_BOND: Final = "proxy_forgets_bond"
 ISSUE_PROXY_CANNOT_PAIR: Final = "proxy_cannot_pair"
@@ -109,8 +113,12 @@ ISSUE_STOPPED: Final = "pump_stopped"
 ISSUE_STOPPED_NO_START: Final = "pump_stopped_no_start"
 """The same notice's text for a pump this release can't start."""
 ISSUE_BELOW_MINIMUM: Final = "below_minimum"
+ISSUE_RUNS_NOT_COUNTED: Final = "runs_not_counted"
 ISSUES_URL: Final = "https://github.com/83noit/ha-grundfos-ble/issues"
 NEW_PUMP_URL: Final = "https://github.com/83noit/ha-grundfos-ble/blob/main/docs/new-pump.md"
+SWITCHED_PUMPS_URL: Final = (
+    "https://github.com/83noit/ha-grundfos-ble/blob/main/docs/switched-pumps.md"
+)
 
 CAP_OPERATION: Final = "operation"
 CAP_ALARMS: Final = "alarms"

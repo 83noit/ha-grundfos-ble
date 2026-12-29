@@ -482,6 +482,10 @@
     "below_minimum": {
       "title": "{name} may be running below your minimum",
       "description": "After a change from Home Assistant, the pump may be running below the lowest setpoint you allow. It may be moving too little water.\n\nCheck the pump now and set it from its panel if needed.\n\nThis notice closes by itself once a reading shows the pump at or above your minimum."
+    },
+    "runs_not_counted": {
+      "title": "{name} isn't counting its short runs",
+      "description": "The operating time started the last few runs from the same value, so the runs before them weren't counted. The pump saves this counter only now and then, and falls back to the last saved value when its power is cut.\n\nThe pump itself is fine, and so are its other readings. **Learn more** explains what you can do. If you don't need the operating time, turn that entity off or ignore this notice.\n\nThis notice closes by itself once a run is counted."
     }
   },
   "selector": {

@@ -310,8 +310,10 @@ SENSORS: tuple[GrundfosSensorDescription, ...] = (
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.SECONDS,
         suggested_unit_of_measurement=UnitOfTime.HOURS,
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        # The pump saves this only now and then, so it can fall back after a power cut.
+        state_class=SensorStateClass.TOTAL,
         entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
         suggested_display_precision=1,
         requires=(CAP_STATISTICS,),
         value_fn=lambda c: (
@@ -361,7 +363,8 @@ SENSORS: tuple[GrundfosSensorDescription, ...] = (
         native_unit_of_measurement=UnitOfTime.SECONDS,
         suggested_unit_of_measurement=UnitOfTime.HOURS,
         suggested_display_precision=1,
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        # The pump saves this only now and then, so it can fall back after a power cut.
+        state_class=SensorStateClass.TOTAL,
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
         requires=(CAP_STATISTICS,),
@@ -393,7 +396,8 @@ SENSORS: tuple[GrundfosSensorDescription, ...] = (
         translation_key="energy",
         device_class=SensorDeviceClass.ENERGY,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        # The pump saves this only now and then, so it can fall back after a power cut.
+        state_class=SensorStateClass.TOTAL,
         suggested_display_precision=2,
         requires=(CAP_ENERGY,),
         value_fn=lambda c: c.data.energy_kwh,

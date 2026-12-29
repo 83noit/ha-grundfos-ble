@@ -27,6 +27,7 @@ from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import CALLBACK_TYPE, CoreState, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
 from homeassistant.helpers.event import async_track_time_interval
@@ -97,6 +98,7 @@ from .const import (
     ISSUE_BELOW_MINIMUM,
     ISSUE_PROXY_CANNOT_PAIR,
     ISSUE_PROXY_FORGETS_BOND,
+    ISSUE_RUNS_NOT_COUNTED,
     ISSUE_STOPPED,
     ISSUE_STOPPED_NO_START,
     ISSUE_UNKNOWN_DATA_VERSION,
@@ -114,9 +116,12 @@ from .const import (
     REAUTH_BACKOFF,
     REFUSAL_PERIOD,
     RETRY_PAUSE,
+    SAVED_TIME_TOLERANCE,
     SOFTWARE_CHECK_INTERVAL,
     SOFTWARE_CHECK_RETRY,
     SOFTWARE_CHECK_TIMEOUT,
+    SWITCHED_PUMPS_URL,
+    UNCOUNTED_RUNS_BEFORE_ISSUE,
     WRITE_TIMEOUT,
 )
 from .control import (
@@ -180,6 +185,14 @@ class _Change:
     """The pump it was tried on, once that is known to be the right one."""
     maybe_sent: bool = False
     deadline: float | None = None
+
+
+@callback
+def async_close_unless_ignored(hass: HomeAssistant, issue_id: str) -> None:
+    """Close a notice, but keep one its owner ignored: deleting it forgets that they did."""
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+    if issue is not None and issue.dismissed_version is None:
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
 class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
@@ -285,6 +298,12 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         """(object, error) for each object the last poll got in a version it can't read."""
         self._version_issue: tuple[str, int, str] | None = None
         """(object, version, software) the open unknown-data-version issue names, if open."""
+        self._last_run: tuple[int, int] | None = None
+        """(start count, operating time saved before that run) of the newest run read."""
+        self._uncounted_runs = 0
+        """Runs in a row after which the pump's saved operating time had not moved."""
+        self._uncounted_raised = False
+        """That notice was raised already: once per start-up is enough."""
         self._software_checked_at: float | None = None
         """time.monotonic() of the last read of the software versions; None before the first."""
         self._software_checked_for: frozenset[tuple[str, int]] = frozenset()
@@ -628,6 +647,8 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
         self._read_at = time.monotonic()
         self._record_success()
         self._update_version_issue()
+        if data.statistics is not None:
+            self._update_uncounted_issue(data.statistics)
         if data.operation is not None:
             self.must_read = False
             self._update_stopped_issue(data.operation)
@@ -973,6 +994,52 @@ class GrundfosCoordinator(ActiveBluetoothDataUpdateCoordinator[PumpData]):
             translation_key=ISSUE_STOPPED if self.permissions.start else ISSUE_STOPPED_NO_START,
             translation_placeholders={"name": self.entry.title},
         )
+
+    def _update_uncounted_issue(self, statistics: Statistics) -> None:
+        """Keep a repair notice while the pump's operating time misses whole runs.
+
+        The pump saves its operating time at a start and then every few minutes of that run, so
+        a run that a power cut ends sooner is lost. The operating time less the current run is
+        what was saved before it: if a new run starts from the same value, the last one is lost.
+        Only for those who show the operating time, once per start-up, and never again once
+        they ignored it.
+        """
+        starts, total, run = (
+            statistics.start_count,
+            statistics.operating_time_s,
+            statistics.last_cycle_s,
+        )
+        if starts is None or total is None or run is None:
+            return
+        saved = total - run
+        last, self._last_run = self._last_run, (starts, saved)
+        if last is None or starts == last[0]:
+            return
+        if starts > last[0] and abs(saved - last[1]) <= SAVED_TIME_TOLERANCE:
+            self._uncounted_runs += 1
+        else:
+            self._uncounted_runs = 0
+        issue_id = f"{ISSUE_RUNS_NOT_COUNTED}_{self.entry.entry_id}"
+        if self._uncounted_runs == 0 or not self._shows_operating_time():
+            async_close_unless_ignored(self.hass, issue_id)
+        elif self._uncounted_runs >= UNCOUNTED_RUNS_BEFORE_ISSUE and not self._uncounted_raised:
+            self._uncounted_raised = True
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                issue_id,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                learn_more_url=SWITCHED_PUMPS_URL,
+                translation_key=ISSUE_RUNS_NOT_COUNTED,
+                translation_placeholders={"name": self.entry.title},
+            )
+
+    def _shows_operating_time(self) -> bool:
+        registry = er.async_get(self.hass)
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{self.address}_operating_time")
+        entity = None if entity_id is None else registry.async_get(entity_id)
+        return entity is not None and entity.disabled_by is None
 
     async def _read(self, pump: GrundfosPump) -> PumpData:
         """Read the measurements, then whatever optional objects can be had.
