@@ -160,90 +160,12 @@ The same form has *Allow control*, for a pump that can be changed.
 mistakes in them. If something has to keep the water moving, such as a wood stove or a solid-fuel
 boiler, protect it with something that works without Home Assistant.
 
-Control works on the **ALPHA2 GO** only. The ALPHA HWR and the ALPHA3 stay read-only until an owner has run the library's
-[write test](https://github.com/83noit/grundfos-ble#testing-writes-on-your-pump) on one.
+Control works on the **ALPHA2 GO** only, and nothing can be changed until you allow it in
+*Configure*. You choose the control modes Home Assistant may select, a minimum for each, and whether
+it may change the flow limiters, switch AutoNight and stop the pump.
 
-### Turn it on
-
-Nothing can be changed until you allow it. With the pump powered and in range, and the Grundfos GO
-app disconnected:
-
-1. Open *Configure* on the pump and turn on **Allow control**. Home Assistant reads the pump's own
-   limits; it changes nothing.
-2. Choose the **control modes** Home Assistant may select, and whether it may change the **flow
-   limiters**, switch **AutoNight** and **stop the pump**. All are off until you turn them on.
-3. Give a **minimum** for each mode that has a setpoint. There's no default: pick a value that moves
-   enough water for whatever depends on the pump.
-
-To change these later, the pump has to be in range again. Turning *Allow control* off works any
-time; it removes the controls and forgets your choices.
-
-### What the minimum does
-
-Home Assistant never sets a lower setpoint, and won't select a mode if the setpoint the pump has
-stored for it is lower. That matters because choosing a setting on the pump's panel overwrites the
-stored setpoint of that mode.
-
-It doesn't limit the panel or the Grundfos GO app, and it isn't a minimum flow. These can still
-give you less water than you expect:
-
-- **Start** runs the pump at the setpoint it has stored, which may have been lowered at the panel.
-  If it's below your minimum, a repair notice says so.
-- The **AUTOADAPT** modes choose their own setpoint, so they can't have a minimum.
-- The **maximum flow limiter** holds the pump back without changing the setpoint it reports.
-  *Flow limiter active* tells you when one is on.
-- **AutoNight** makes the pump run slower at night.
-
-### Stopping the pump
-
-**A stopped pump stays stopped, even after a power cut.** Don't allow it if a thermostat or relay
-powers the pump when something needs circulation: the pump would have power and not turn. While the
-pump is stopped, a repair notice says so, through restarts and power cuts, until a reading shows it
-running. Start it with the *Start* button (there whenever control is allowed), its panel or the
-Grundfos GO app.
-
-### The controls
-
-| Entity | Notes |
-|---|---|
-| Control mode (select) | Only the modes you chose; unknown while the pump runs another one. |
-| Constant pressure, proportional pressure, constant curve and constant flow setpoint (numbers) | In metres, rpm or m³/h. Each is available only while the pump runs that mode. |
-| Start, Stop (buttons) | Start while the pump is stopped, Stop while it runs. |
-| AutoNight, Maximum and Minimum flow limiter (switches), Maximum and Minimum flow limit (numbers) | |
-| Flow limiter active | On while either flow limiter is on. |
-
-They show what the pump reports, never what you asked for. A change waits for a running reading to
-finish (up to 20 s if it's that of another pump nearby), is sent once, and the pump is read again
-straight away; that usually takes several seconds. If the connection fails before anything was
-sent, it's tried once more; after that, never. If it doesn't work, you get an error that says
-whether anything changed. If the result isn't known, nothing more is sent until the pump has been
-read again.
-
-### In automations
-
-Use the **`grundfos_ble.set_operation`** action. Home Assistant silently skips an entity that's
-unavailable, so with the select and the numbers an automation carries on as if the change had
-worked. `set_operation` fails instead. It can also set a mode and its setpoint together, even when
-the stored setpoint is below your minimum.
-
-```yaml
-actions:
-  - action: grundfos_ble.set_operation
-    data:
-      config_entry_id: YOUR_PUMP  # choose the pump in the visual editor to fill this in
-      mode: constant_curve
-      setpoint: 3000
-    response_variable: result
-```
-
-| Field | |
-|---|---|
-| `config_entry_id` | The pump. |
-| `mode` | One of the modes you chose, such as `constant_curve` or `cp_autoadapt`. |
-| `setpoint` | Metres for the pressure modes, rpm for constant curve, m³/h for constant flow. Without it, the pump uses the setpoint it has stored. |
-
-The response holds `outcome` (`applied`, `unchanged`, or `adjusted` if the pump took another value)
-and the `mode`, `setpoint` and `unit` the pump now runs.
+[Controlling the pump](docs/control.md) explains how to turn it on, what the minimum does and
+doesn't protect, and how to use it in automations.
 
 ## How data is updated
 
@@ -298,51 +220,9 @@ actions:
 
 ## Troubleshooting
 
-- **"No Bluetooth proxy that can make connections hears this pump."** Only listen-only
-  scanners (Shelly, or a proxy with `active: false`) can see the pump. Add an ESPHome proxy, or
-  move one closer.
-- **"The pump refused pairing … took N s"** The connection arrived after the three-second
-  window: the proxy is too far away or too slow. Move it closer, then try again.
-- **"Pair … again" under Settings → Devices & services.** The pump turned down the
-  encrypted connection at least three times over ten minutes or more, and accepted none in between.
-  That's expected if the proxy holding the bond was replaced or wiped.
-  Until you pair again, the integration polls every 10 minutes, and the request closes itself
-  as soon as the pump answers one. Only refusals through the proxy that holds the bond count.
-  If you see this without having replaced or wiped the proxy, please open an issue.
-- **Repair "… forgets the pairing".** After a good reading, the pump started turning the proxy
-  away within half an hour of pairing, and kept doing so for ten minutes. Proxies on ESPHome
-  2026.10 (ESP-IDF 5.5.6) forget a pairing after one connection. Update the proxy to ESPHome
-  2026.11 or newer, then *Reconfigure*. Firmware built on Windows or with PlatformIO doesn't get
-  that fix: build it another way, or stay on ESPHome 2026.9. The diagnostics list each proxy's
-  model and ESPHome version.
-- **Repair "… cannot pair".** The proxy's ESPHome can't pair; update it.
-- **Repair "… has not answered for an hour".** The pump is advertising but every reading fails.
-  Close the Grundfos GO app, restart the proxy, or *Reconfigure*.
-- **Repair "… sends data this version can't read".** The pump answered some of its values in a
-  data version this integration doesn't know, usually after a pump software update. Those
-  sensors show unknown; the others keep working. Re-pairing won't help: update the integration,
-  or open an issue with the diagnostics, which keep the pump's reply.
-- **Repair "… is stopped".** The pump is stopped and moves no water; see
-  [Stopping the pump](#stopping-the-pump).
-- **Repair "… may be running below your minimum".** A change went wrong halfway, or the pump was
-  started with a low setpoint. Check the pump. The
-  notice closes once a reading shows it at or above your minimum.
-- **"Couldn't read the pump" when you allow control.** The pump has to be powered, in range and not
-  connected to the Grundfos GO app at that moment.
-- **Pairing says "the pump paired but did not answer".** Some ALPHA3 pumps encrypt and then
-  never answer until they're reset to factory settings (esphome/issues#4736). Switch the pump off and on, then try again.
-- **The values look odd.** Download the diagnostics (device page → ⋮ → Download diagnostics).
-  They include the raw frames, the proxies that hear the pump with their signal strength, and
-  which optional values the pump answered. Attach them to an issue.
-- Turn on debug logging (integration page → ⋮ → Enable debug logging) to see each reading's
-  proxy, timings and connection events. It covers `custom_components.grundfos_ble`,
-  `grundfos_ble` and `ble_bond`. To see every frame sent and received, also set
-  `ble_bond.frames` to debug (Developer tools → Actions → `logger.set_level`). This integration
-  shortens Bluetooth addresses in its log lines to their last two bytes, and shows proxies by
-  their shortened address, not their name. Home Assistant's own Bluetooth log lines
-  (`habluetooth`, `bleak`) still show full addresses and proxy names, so check a log before you
-  paste it into an issue.
-- Before you open an issue, see [what to include](https://github.com/83noit/ha-grundfos-ble/blob/main/SUPPORT.md#reporting-a-problem).
+[Troubleshooting](docs/troubleshooting.md) explains the messages and repair notices you may see, and
+how to get diagnostics and a debug log. Before you open an issue, see
+[what to include](https://github.com/83noit/ha-grundfos-ble/blob/main/SUPPORT.md#reporting-a-problem).
 
 ## Known limitations
 

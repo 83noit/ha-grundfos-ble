@@ -29,7 +29,7 @@ rules:
       its CI.
   docs-actions:
     status: done
-    comment: README.
+    comment: docs/control.md.
   docs-conditions:
     status: exempt
     comment: No custom conditions.
@@ -74,7 +74,7 @@ rules:
       nothing outlives the entry.
   docs-configuration-parameters:
     status: done
-    comment: README describes the poll interval and the control options.
+    comment: README describes the poll interval, docs/control.md the control options.
   docs-installation-parameters:
     status: done
     comment: README describes the pairing step (there are no typed parameters).
@@ -119,7 +119,7 @@ rules:
     comment: README.
   docs-troubleshooting:
     status: done
-    comment: README.
+    comment: docs/troubleshooting.md.
   docs-use-cases:
     status: done
     comment: README.
