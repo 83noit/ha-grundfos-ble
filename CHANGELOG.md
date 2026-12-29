@@ -6,6 +6,12 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-29
+
+For pumps whose power is switched by a plug, relay or thermostat: what happens to their counters, a
+notice when the operating time misses short runs, and ways to get better totals. Plus shorter
+documentation, split into pages.
+
 ### Added
 
 - A repair notice when the operating time keeps missing the pump's short runs because its power is
@@ -22,6 +28,10 @@ Notable changes, newest first. The format follows
   ([#16](https://github.com/83noit/ha-grundfos-ble/issues/16)).
 - *Learn more* on the notice about data this version can't read now explains how to report a problem,
   instead of opening the list of issues.
+- The README is shorter: control, troubleshooting and several proxies have their own pages in
+  [docs](docs/README.md).
+- [CONTRIBUTING.md](CONTRIBUTING.md) and the bug report form ask you to try the latest release and
+  compare values with the Grundfos GO app first.
 
 ### Fixed
 
@@ -440,7 +450,8 @@ Beta, for testing on real hardware before 0.2.0. Needs grundfos-ble 0.2.0.
 - First public release: reads a Grundfos ALPHA2 GO over Bluetooth LE through an ESPHome
   Bluetooth proxy. Read-only.
 
-[Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/83noit/ha-grundfos-ble/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/83noit/ha-grundfos-ble/compare/v0.6.0b3...v0.6.0
 [0.6.0b3]: https://github.com/83noit/ha-grundfos-ble/compare/v0.6.0b2...v0.6.0b3
 [0.6.0b2]: https://github.com/83noit/ha-grundfos-ble/compare/v0.6.0b1...v0.6.0b2
