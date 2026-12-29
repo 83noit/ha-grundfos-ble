@@ -23,6 +23,8 @@ ALPHA 15-58F) and one ALPHA3 (a 25-40 180).
 
 This project has nothing to do with Grundfos.
 
+This page covers the essentials; [the docs folder](docs/README.md) has the details.
+
 ## What you need
 
 - A Grundfos ALPHA2 GO, an ALPHA HWR (for example an ALPHA 15-58F) or an ALPHA3.
@@ -83,51 +85,12 @@ The pairing (the bond) is stored **on the proxy that paired**. That means:
   new one. Home Assistant picks the proxy by signal strength and recent failures. A proxy
   without a bond gets turned away and Home Assistant moves on, so the odd failed reading is
   normal when several proxies hear the pump. Keeping one clearly closest avoids it. If it
-  happens often, see [below](#when-several-proxies-hear-the-pump).
+  happens often, see [When several proxies hear the pump](docs/several-proxies.md).
 - While the Grundfos GO app is connected, the pump stops advertising, so Home Assistant shows it
   as unavailable. It comes back about a minute after the app disconnects. Use *Disconnect* in
   the app rather than just closing it. While Home Assistant is connected (a few seconds per
   reading), the app has to wait. Polling pauses for ten seconds when the pump announces a button
   press, so it doesn't steal the pairing window from the app.
-
-### When several proxies hear the pump
-
-**The problem.** Home Assistant chooses the proxy for each connection by signal strength, recent
-failures and free connections. It doesn't take pairings into account, so it can choose a proxy
-the pump isn't paired with. The pump refuses that one, and the reading fails.
-
-**Why there's no setting for it.** Integrations have no supported way to choose the proxy: that
-happens in Home Assistant's Bluetooth library, habluetooth. Choosing one for a paired device
-[has been requested](https://github.com/Bluetooth-Devices/habluetooth/issues/628). As of December
-2026 the request is still open, but a maintainer has replied that the suggested solutions "would
-defeat the whole purpose of this library". Some integrations override the library's internals
-instead. This one doesn't, because any Home Assistant update could break that.
-
-**What you can do.** An occasional failed reading is harmless. If they're frequent, first try moving
-the paired proxy closer to the pump. If that isn't enough, make the other proxies ignore the pump.
-Home Assistant then doesn't know they can reach it, and they keep working for your other devices.
-The community component
-[esphome-ble-advert-filter](https://github.com/davidcoulson/esphome-ble-advert-filter) does this.
-Add it to each ESPHome proxy that should ignore the pump, **not to the one it's paired with**:
-
-```yaml
-external_components:
-  - source:
-      type: git
-      url: https://github.com/davidcoulson/esphome-ble-advert-filter
-      ref: v2.7.0
-    components: [ble_advert_filter]
-
-ble_advert_filter:
-  mac_blocklist:
-    - "AA:BB:CC:DD:EE:FF"  # the pump's Bluetooth address, shown on its device page
-```
-
-- The component isn't part of this project, and it hasn't been tested with these pumps.
-- It needs ESPHome 2026.10 or newer. Use 2026.11 or newer: 2026.10 can make a proxy forget its
-  pairings, including those with your other devices.
-- The pump becomes unavailable whenever the paired proxy is offline, as no other can step in.
-- To pair the pump through a proxy that ignores it, take the address off that proxy's list first.
 
 ## Entities
 
