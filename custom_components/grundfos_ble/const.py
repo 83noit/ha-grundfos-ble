@@ -114,7 +114,9 @@ ISSUE_STOPPED_NO_START: Final = "pump_stopped_no_start"
 """The same notice's text for a pump this release can't start."""
 ISSUE_BELOW_MINIMUM: Final = "below_minimum"
 ISSUE_RUNS_NOT_COUNTED: Final = "runs_not_counted"
-ISSUES_URL: Final = "https://github.com/83noit/ha-grundfos-ble/issues"
+REPORTING_URL: Final = (
+    "https://github.com/83noit/ha-grundfos-ble/blob/main/SUPPORT.md#reporting-a-problem"
+)
 NEW_PUMP_URL: Final = "https://github.com/83noit/ha-grundfos-ble/blob/main/docs/new-pump.md"
 SWITCHED_PUMPS_URL: Final = (
     "https://github.com/83noit/ha-grundfos-ble/blob/main/docs/switched-pumps.md"

@@ -41,9 +41,14 @@ Home Assistant or from a computer, and the request form asks for the rest.
 
 - Check the open issues first. If one matches your setup, add to it rather than opening a new
   one.
+- Update to the [latest release](https://github.com/83noit/ha-grundfos-ble/releases/latest) and check
+  that the problem is still there. For a value that looks wrong, also check what the Grundfos GO app
+  shows. [CONTRIBUTING.md](CONTRIBUTING.md) says why.
 - Say which versions of the integration and Home Assistant you have, and whether you use a
   proxy or a local adapter.
 - Attach a diagnostics download: device page → ⋮ → Download diagnostics.
+- Don't paste the device's details from Home Assistant: they can include the pump's serial number and
+  Bluetooth address. The diagnostics file leaves these out.
 - For connection problems, add a debug log. Turn on debug logging (integration page → ⋮ →
   Enable debug logging, which covers `custom_components.grundfos_ble`, `grundfos_ble` and
   `ble_bond`), wait for a few failed polls, then attach the log.

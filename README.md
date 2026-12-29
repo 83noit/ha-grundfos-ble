@@ -184,7 +184,9 @@ actions:
 ## Troubleshooting
 
 [Troubleshooting](docs/troubleshooting.md) explains the messages and repair notices you may see, and
-how to get diagnostics and a debug log. Before you open an issue, see
+how to get diagnostics and a debug log. **Before you open an issue**, update to the
+[latest release](https://github.com/83noit/ha-grundfos-ble/releases/latest), check that the problem
+is still there, and see
 [what to include](https://github.com/83noit/ha-grundfos-ble/blob/main/SUPPORT.md#reporting-a-problem).
 
 ## Known limitations

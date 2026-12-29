@@ -1,5 +1,10 @@
 # Troubleshooting
 
+**Update first.** Many problems are already fixed in the
+[latest release](https://github.com/83noit/ha-grundfos-ble/releases/latest); the
+[changelog](../CHANGELOG.md) says what changed. Update from Settings when Home Assistant offers it,
+restart, and see if the problem is still there.
+
 - **"No Bluetooth proxy that can make connections hears this pump."** Only listen-only
   scanners (Shelly, or a proxy with `active: false`) can see the pump. Add an ESPHome proxy, or
   move one closer.
@@ -35,9 +40,11 @@
   connected to the Grundfos GO app at that moment.
 - **Pairing says "the pump paired but did not answer".** Some ALPHA3 pumps encrypt and then
   never answer until they're reset to factory settings (esphome/issues#4736). Switch the pump off and on, then try again.
-- **The values look odd.** Download the diagnostics (device page → ⋮ → Download diagnostics).
+- **The values look odd.** Check that they still do on the latest release, and compare them with the
+  Grundfos GO app: only you can do that. The two can't be connected at once, so note what the app
+  shows, tap *Disconnect*, then look at the next reading. If they differ, download the diagnostics (device page → ⋮ → Download diagnostics).
   They include the raw frames, the proxies that hear the pump with their signal strength, and
-  which optional values the pump answered. Attach them to an issue.
+  which optional values the pump answered. Attach them to an issue, with what the app showed.
 - Turn on debug logging (integration page → ⋮ → Enable debug logging) to see each reading's
   proxy, timings and connection events. It covers `custom_components.grundfos_ble`,
   `grundfos_ble` and `ble_bond`. To see every frame sent and received, also set

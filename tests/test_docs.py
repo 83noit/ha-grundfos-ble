@@ -10,7 +10,7 @@ import pytest
 
 ROOT = Path(__file__).parent.parent
 DOCS = ROOT / "docs"
-PAGES = [ROOT / "README.md", ROOT / "SUPPORT.md", ROOT / "CHANGELOG.md", *sorted(DOCS.glob("*.md"))]
+PAGES = [*sorted(ROOT.glob("*.md")), *sorted(DOCS.glob("*.md"))]
 ON_MAIN = re.compile(
     r"https://github\.com/83noit/ha-grundfos-ble/blob/main/([\w./-]+)(?:#([\w-]+))?"
 )

@@ -20,6 +20,8 @@ Notable changes, newest first. The format follows
   far too low when the pump's power is switched. Pumps you already have keep it. See
   [Pumps whose power is switched](docs/switched-pumps.md), a new page
   ([#16](https://github.com/83noit/ha-grundfos-ble/issues/16)).
+- *Learn more* on the notice about data this version can't read now explains how to report a problem,
+  instead of opening the list of issues.
 
 ### Fixed
 
