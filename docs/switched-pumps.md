@@ -5,7 +5,7 @@ each time the power goes off. The pump keeps these counters itself and saves the
 When it's switched on again, it carries on from the last value it saved.
 
 The integration shows what the pump reports, so its values match the pump's own. This page explains
-what to expect, and how to get a better energy total.
+what to expect, and how to get better totals for the energy and the operating time.
 
 ## What falls back
 
@@ -55,3 +55,60 @@ dashboard, not as well as it.
 
 It can't count what the pump used after the last reading before a power cut, unless the pump had
 saved it. If your smart plug measures energy itself, its own total misses nothing.
+
+## An operating time that doesn't fall back
+
+Which way is best depends on how long the motor usually runs without stopping:
+
+- **More than 5 minutes: a helper, no YAML.** Create a *Utility Meter* as for the energy above, with
+  *Operating time since commissioning* as the input sensor. Turn that sensor on first, on the pump's
+  device page. The helper only misses time that Home Assistant didn't read and the pump didn't save.
+- **Less than 5 minutes: a template sensor.** The helper would miss much of each run, because it
+  can't use *Current run time*. This needs YAML: the *Template* helper in the UI can't remember the
+  last reading.
+
+The template sensor follows the pump's operating time, and when a new run begins after a fall, it adds
+the *Current run time* instead. To set it up:
+
+1. Turn on *Operating time since commissioning* on the pump's device page. Leave it and *Current run
+   time* in hours: with any other unit, the estimate waits.
+2. Add this to your `configuration.yaml`, with your pump's name in place of `my_pump`:
+
+```yaml
+template:
+  - triggers:
+      - trigger: state
+        entity_id: sensor.my_pump_operating_time_since_commissioning
+        for: "00:00:02"
+    variables:
+      total: "{{ states('sensor.my_pump_operating_time_since_commissioning') | float(none) }}"
+      run: "{{ states('sensor.my_pump_current_run_time') | float(none) }}"
+      starts: "{{ states('sensor.my_pump_start_count') | int(none) }}"
+    conditions:
+      - condition: template
+        value_template: >
+          {{ none not in [total, run, starts]
+             and is_state_attr('sensor.my_pump_operating_time_since_commissioning', 'unit_of_measurement', 'h')
+             and is_state_attr('sensor.my_pump_current_run_time', 'unit_of_measurement', 'h') }}
+    sensor:
+      - name: My pump operating time estimated
+        unique_id: my_pump_operating_time_estimated
+        device_class: duration
+        unit_of_measurement: h
+        state_class: total
+        state: >
+          {% set last = this.attributes.get('last_total') %}
+          {% set new_run = starts != this.attributes.get('last_starts') %}
+          {% set added = [total - last, run if new_run else 0] | max if last is not none else 0 %}
+          {{ (this.state | float(total) + added) | round(6) }}
+        attributes:
+          last_total: "{{ total }}"
+          last_starts: "{{ starts }}"
+```
+
+3. Check the configuration and restart Home Assistant (Developer tools → YAML).
+
+The estimate starts from the pump's own operating time. It misses whatever ran after the last reading
+before a power cut, and any run Home Assistant didn't read, unless the pump had saved it. A shorter
+poll interval helps. If you replace the pump, remove this sensor and create it again with a new
+`unique_id`.

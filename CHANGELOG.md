@@ -11,6 +11,8 @@ Notable changes, newest first. The format follows
 - A repair notice when the operating time keeps missing the pump's short runs because its power is
   cut before it saves them. It appears after three such runs, only if you have that sensor turned
   on, and links to what you can do. If you ignore it, it stays ignored.
+- A template sensor in the docs that estimates the operating time with the short runs included, for
+  pumps whose power is switched.
 
 ### Changed
 
