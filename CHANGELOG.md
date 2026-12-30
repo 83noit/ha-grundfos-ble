@@ -6,6 +6,23 @@ Notable changes, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.8.0b1] - 2026-12-30
+
+Beta: control for the ALPHA3. As on the ALPHA2 GO, nothing can be changed until you allow it in
+*Configure*.
+
+### Added
+
+- Control of an ALPHA3: its control mode, setpoints and AutoNight, and starting and stopping it.
+  Thanks to [@prapse](https://github.com/prapse), who ran the library's write test on an ALPHA3
+  25-60 180 ([grundfos-ble#8](https://github.com/83noit/grundfos-ble/issues/8)). See
+  [Controlling the pump](docs/control.md).
+
+### Changed
+
+- The *Start* button is also there when the pump says it runs but its motor stands still.
+- Requires grundfos-ble 0.9.0b2.
+
 ## [0.7.0] - 2026-12-29
 
 For pumps whose power is switched by a plug, relay or thermostat: what happens to their counters, a
@@ -450,7 +467,8 @@ Beta, for testing on real hardware before 0.2.0. Needs grundfos-ble 0.2.0.
 - First public release: reads a Grundfos ALPHA2 GO over Bluetooth LE through an ESPHome
   Bluetooth proxy. Read-only.
 
-[Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/83noit/ha-grundfos-ble/compare/v0.8.0b1...HEAD
+[0.8.0b1]: https://github.com/83noit/ha-grundfos-ble/compare/v0.7.0...v0.8.0b1
 [0.7.0]: https://github.com/83noit/ha-grundfos-ble/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/83noit/ha-grundfos-ble/compare/v0.6.0b3...v0.6.0
 [0.6.0b3]: https://github.com/83noit/ha-grundfos-ble/compare/v0.6.0b2...v0.6.0b3

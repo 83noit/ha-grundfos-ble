@@ -4,7 +4,8 @@
 mistakes in them. If something has to keep the water moving, such as a wood stove or a solid-fuel
 boiler, protect it with something that works without Home Assistant.
 
-Control works on the **ALPHA2 GO** only. The ALPHA HWR and the ALPHA3 stay read-only until an owner has run the library's
+Control works on the **ALPHA2 GO** and the **ALPHA3**, which has no flow limiters and no constant flow. The ALPHA HWR stays
+read-only until an owner has run the library's
 [write test](https://github.com/83noit/grundfos-ble#testing-writes-on-your-pump) on one.
 
 ## Turn it on
@@ -52,7 +53,7 @@ Grundfos GO app.
 |---|---|
 | Control mode (select) | Only the modes you chose; unknown while the pump runs another one. |
 | Constant pressure, proportional pressure, constant curve and constant flow setpoint (numbers) | In metres, rpm or m³/h. Each is available only while the pump runs that mode. |
-| Start, Stop (buttons) | Start while the pump is stopped, Stop while it runs. |
+| Start, Stop (buttons) | Start while the pump is stopped or its motor stands still, Stop while it runs. |
 | AutoNight, Maximum and Minimum flow limiter (switches), Maximum and Minimum flow limit (numbers) | |
 | Flow limiter active | On while either flow limiter is on. |
 

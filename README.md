@@ -12,9 +12,9 @@ Assistant, over Bluetooth LE. Local, no cloud, no account. It talks to the pump 
 language (GENIbus).
 
 You get sensors for flow, head, power, speed, voltage, temperatures, control mode, setpoint,
-alarms and warnings. It only reads, unless you [allow control](#control) of an ALPHA2 GO:
-then you can also change its mode, setpoints, flow limiters and AutoNight, and start or
-stop it.
+alarms and warnings. It only reads, unless you [allow control](#control) of an ALPHA2 GO
+or ALPHA3: then you can also change its mode, setpoints and AutoNight, start or stop it, and on an
+ALPHA2 GO change its flow limiters.
 
 It's built on the [grundfos-ble](https://github.com/83noit/grundfos-ble) library, which
 [credits](https://github.com/83noit/grundfos-ble#acknowledgements) the projects it learned
@@ -123,9 +123,9 @@ The same form has *Allow control*, for a pump that can be changed.
 mistakes in them. If something has to keep the water moving, such as a wood stove or a solid-fuel
 boiler, protect it with something that works without Home Assistant.
 
-Control works on the **ALPHA2 GO** only, and nothing can be changed until you allow it in
+Control works on the **ALPHA2 GO** and the **ALPHA3**, and nothing can be changed until you allow it in
 *Configure*. You choose the control modes Home Assistant may select, a minimum for each, and whether
-it may change the flow limiters, switch AutoNight and stop the pump.
+it may change the flow limiters (ALPHA2 GO only), switch AutoNight and stop the pump.
 
 [Controlling the pump](docs/control.md) explains how to turn it on, what the minimum does and
 doesn't protect, and how to use it in automations.
@@ -193,7 +193,7 @@ is still there, and see
 
 - Alpha, built in my spare time for my own setup: see
   [SUPPORT.md](https://github.com/83noit/ha-grundfos-ble/blob/main/SUPPORT.md) for what to expect.
-- Control is for the ALPHA2 GO only: see [Control](#control).
+- Control is for the ALPHA2 GO and the ALPHA3 only: see [Control](#control).
 - ESPHome Bluetooth proxies are what's tested here. A local Linux (BlueZ) adapter can pair
   since 0.1.2, and an ALPHA3 owner polls through a USB one, but a built-in adapter may drop polls, which show up
   as gaps in the history. An ESPHome proxy near the pump is the way to go. When you pair

@@ -1177,15 +1177,15 @@ wheels = [
 
 [[package]]
 name = "grundfos-ble"
-version = "0.8.0"
+version = "0.9.0b2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "ble-bond" },
     { name = "bleak" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/40/b7/9ed2b759a9d4356d0db0b18b61601f5dd40a985a05aec670b235cdf7c160/grundfos_ble-0.8.0.tar.gz", hash = "sha256:56105d98caa8a8a55d9fc311358c77e31ba5e52c3d31a82b2505c972fc723769", size = 142322, upload-time = "2026-12-28T09:27:12.883Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/de/99/8fbb6a0405609422207b984decddbe975156c0ff1bafe08641e299f2ac39/grundfos_ble-0.9.0b2.tar.gz", hash = "sha256:dc290652727e3e4fe056274b0817c8584b2b76a503a14b8a31535756d5fc8dd9", size = 144344, upload-time = "2026-12-30T21:54:30.81Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/56/55/90e3fc1b573af15b87e182dee5460e915dcc40d0385232b90bc51401b864/grundfos_ble-0.8.0-py3-none-any.whl", hash = "sha256:e8f9a8b7b6c724da9bd4866c8b1fa17aaabbd36282ce82b4b64c41bb8616b094", size = 100071, upload-time = "2026-12-28T09:27:11.839Z" },
+    { url = "https://files.pythonhosted.org/packages/9a/c0/dbd46f8daaf5edc053b3827fc6122df1865043861b841d8805dbda85125e/grundfos_ble-0.9.0b2-py3-none-any.whl", hash = "sha256:4e0035a21aa4410d88eaa7e21ff3e9dba17981e4415f3def6f19732925011a14", size = 101630, upload-time = "2026-12-30T21:54:29.744Z" },
 ]
 
 [[package]]
@@ -1231,7 +1231,7 @@ dev = [
     { name = "bluetooth-auto-recovery" },
     { name = "bluetooth-data-tools" },
     { name = "dbus-fast" },
-    { name = "grundfos-ble", specifier = "==0.8.0" },
+    { name = "grundfos-ble", specifier = "==0.9.0b2" },
     { name = "habluetooth" },
     { name = "mypy", specifier = ">=1.19" },
     { name = "pytest-cov", specifier = ">=7" },

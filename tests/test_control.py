@@ -52,11 +52,12 @@ from grundfos_ble import (
 from grundfos_ble.genibus.classic import command
 from grundfos_ble.genibus.objects import ObjectRef, get_request, set_request
 from grundfos_ble.genibus.telegram import Telegram
-from grundfos_ble.testing import SimulatedPump
+from grundfos_ble.testing import SimulatedPump, load_fixture
 
 from .conftest import (
     ALL_CAPABILITIES,
     ENTRY_DATA,
+    LIB_FIXTURES,
     PROXY_SOURCE,
     PUMP_ADDRESS,
     PUMP_NAME,
@@ -64,6 +65,7 @@ from .conftest import (
     FakeProxyScanner,
 )
 
+ALPHA3_RECORDING = LIB_FIXTURES.parent / "alpha3" / "captured-2026-12-19.hex"
 ALLOWED: dict[str, Any] = {
     OPT_SCAN_INTERVAL: 60,
     OPT_ALLOW_CONTROL: True,
@@ -265,9 +267,84 @@ def test_permissions_use_wire_units_and_leave_out_what_is_not_chosen() -> None:
     assert not permissions.stop
 
 
-@pytest.mark.parametrize("profile", [ALPHA3, ALPHA_HWR])
-def test_a_pump_the_library_does_not_write_to_gets_no_permissions(profile: Any) -> None:
-    assert permissions_from(ALLOWED, profile) == WritePermissions()
+def test_a_pump_the_library_does_not_write_to_gets_no_permissions() -> None:
+    assert permissions_from(ALLOWED, ALPHA_HWR) == WritePermissions()
+
+
+# --- An ALPHA3 ---
+
+
+@pytest.fixture
+def alpha3(pump: Pump) -> Pump:
+    """An ALPHA3 25-40 180, from its recording, in place of the ALPHA2 GO."""
+    recorded = SimulatedPump.from_exchanges(load_fixture(ALPHA3_RECORDING))
+    pump.objects, pump.type = recorded.objects, 1
+    return pump
+
+
+ALPHA3_DATA: dict[str, Any] = {
+    CONF_TYPE: 1,
+    CONF_CAPABILITIES: ["alarms", "autonight", "energy", "operation", "statistics", "warnings"],
+}
+
+
+async def test_an_alpha3_gets_the_controls_it_has(
+    hass: HomeAssistant, proxy: FakeProxyScanner, alpha3: Pump
+) -> None:
+    entry = _entry(ALLOWED, **ALPHA3_DATA)
+    coordinator = await _load(hass, entry, proxy)
+    assert coordinator.profile is ALPHA3
+    assert _registered(hass, entry) & CONTROLS == {
+        "switch.test_pump_autonight",
+        "select.test_pump_control_mode",
+        "number.test_pump_constant_curve_setpoint",
+        "button.test_pump_start",
+        "button.test_pump_stop",
+    }
+    assert alpha3.sets == []
+    await _switch(hass, "autonight", not alpha3.data(NIGHT)[0])
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {"entity_id": "select.test_pump_control_mode", "option": "constant_curve"},
+        blocking=True,
+    )
+    assert _state(hass, "select.test_pump_control_mode") == "constant_curve"
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {"entity_id": "number.test_pump_constant_curve_setpoint", "value": 2600},
+        blocking=True,
+    )
+    assert float(_state(hass, "number.test_pump_constant_curve_setpoint")) == 2600
+    assert [ref for ref, _ in alpha3.sets] == [NIGHT, "86/10", "86/14"]
+
+
+async def test_an_alpha3_is_stopped_and_started(
+    hass: HomeAssistant, proxy: FakeProxyScanner, alpha3: Pump
+) -> None:
+    await _load(hass, _entry(ALLOWED, **ALPHA3_DATA), proxy)
+    assert _state(hass, "button.test_pump_start") == "unavailable"
+    for name, other in (("stop", "start"), ("start", "stop")):
+        await hass.services.async_call(
+            "button", "press", {"entity_id": f"button.test_pump_{name}"}, blocking=True
+        )
+        assert _state(hass, f"button.test_pump_{name}") == "unavailable"
+        assert _state(hass, f"button.test_pump_{other}") != "unavailable"
+    assert [ref for ref, _ in alpha3.sets] == ["STOP", "START"]
+
+
+async def test_start_is_there_when_a_pump_that_says_it_runs_stands_still(
+    hass: HomeAssistant, proxy: FakeProxyScanner, alpha3: Pump
+) -> None:
+    alpha3.seized = alpha3._stopped_once = True  # at rest, and says it runs
+    await _load(hass, _entry(ALLOWED, **ALPHA3_DATA), proxy)
+    assert _state(hass, "sensor.test_pump_speed") == "0.0"
+    assert alpha3.data(RUNNING)[1] == 0
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.test_pump_start"}, blocking=True
+    )
+    assert [ref for ref, _ in alpha3.sets] == ["START"]
 
 
 # --- A change that works ---

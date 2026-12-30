@@ -39,7 +39,8 @@ BUTTONS: tuple[GrundfosButtonDescription, ...] = (
         translation_key="start",
         exists_fn=lambda c: c.permissions.start,
         pressed_in=OperationMode.STOP,
-        press_fn=lambda pump: pump.start(),
+        # Forced, as the button is also there when a pump that says it runs stands still.
+        press_fn=lambda pump: pump.start(force=True),
     ),
     GrundfosButtonDescription(
         key="stop",
@@ -73,12 +74,28 @@ class GrundfosButton(GrundfosEntity, ButtonEntity):
 
     @property
     def available(self) -> bool:
-        """Start is there while the pump is stopped, stop while it runs."""
+        """Start is there while the pump is stopped, stop while it runs.
+
+        Start is also there when the motor of a pump that says it runs stands still.
+        """
         operation = self.coordinator.data.operation
+        if not super().available or operation is None:
+            return False
+        if operation.operation_mode == self.entity_description.pressed_in:
+            return True
         return (
-            super().available
-            and operation is not None
-            and operation.operation_mode == self.entity_description.pressed_in
+            self.entity_description.pressed_in is OperationMode.STOP
+            and operation.operation_mode == OperationMode.AUTO
+            and self._stands_still()
+        )
+
+    def _stands_still(self) -> bool:
+        """Whether the motor is at rest in a pump that never rests by itself."""
+        measurements = self.coordinator.data.measurements
+        return (
+            not self.coordinator.profile.may_rest
+            and measurements is not None
+            and measurements.speed_rpm == 0
         )
 
     async def async_press(self) -> None:
